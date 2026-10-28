@@ -1,11 +1,12 @@
 import { open, type DB } from '@op-engineering/op-sqlite';
-import type {
-  DeviceRecord,
-  DeviceStore,
-  EnrolledKeys,
-  QueuedImport,
-  StoredManifest,
-  StoredRecord,
+import {
+  StoreTakenError,
+  type DeviceRecord,
+  type DeviceStore,
+  type EnrolledKeys,
+  type QueuedImport,
+  type StoredManifest,
+  type StoredRecord,
 } from '@ruvee/vault';
 import { secureStore } from '../platform/secure-store';
 
@@ -26,6 +27,10 @@ import { secureStore } from '../platform/secure-store';
  * Writing a new `SK`: the key is stored under a fresh name first, then the row that names it is
  * committed, then the old name is removed. A crash in between leaves the previous row and key
  * intact; an orphaned key is removed the next time the store opens.
+ *
+ * One engine writes at a time (F-2), as on the web: the engine that loads state last claims the
+ * store, and a write from an engine whose claim was taken over is refused with `StoreTakenError`
+ * inside the same transaction.
  */
 
 const DB_NAME = 'ruvee-device.sqlite';
@@ -76,7 +81,18 @@ function textOf(value: unknown): string {
 
 const importKey = (order: number) => order.toString().padStart(16, '0');
 
-export class MobileDeviceStore {
+function writerId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The public surface of the web's `DeviceStore`, which the engine is typed against. */
+type DeviceStoreSurface = Pick<DeviceStore, keyof DeviceStore>;
+
+export class MobileDeviceStore implements DeviceStoreSurface {
+  /** This connection's claim, once it claimed the store or first wrote to it. */
+  private writer: string | undefined;
+
   private constructor(private readonly db: DB) {}
 
   static async open(): Promise<MobileDeviceStore> {
@@ -91,7 +107,10 @@ export class MobileDeviceStore {
     return store;
   }
 
-  /** The engine's interface type is the web class; this object has the same public surface. */
+  /**
+   * The engine's store type is the web class, whose private fields no other class can have; the
+   * `implements` clause above checks that every public member matches.
+   */
   asDeviceStore(): DeviceStore {
     return this as unknown as DeviceStore;
   }
@@ -121,6 +140,16 @@ export class MobileDeviceStore {
   }
 
   // ---- DeviceStore ----
+
+  /** Makes this connection the only writer from now on (F-2). */
+  async claim(): Promise<void> {
+    const id = writerId();
+    await this.db.execute(
+      "INSERT OR REPLACE INTO kv (store, key, text) VALUES ('meta', 'writer', ?)",
+      [id],
+    );
+    this.writer = id;
+  }
 
   private async storedDevice(): Promise<Stored | undefined> {
     const { rows } = await this.db.execute(
@@ -212,55 +241,85 @@ export class MobileDeviceStore {
       }
       deviceText = encode(stored);
     }
-    await this.db.transaction(async (tx) => {
-      if (deviceText !== undefined)
-        await tx.execute(
-          "INSERT OR REPLACE INTO kv (store, key, text) VALUES ('device', 'self', ?)",
-          [deviceText],
+    try {
+      await this.db.transaction(async (tx) => {
+        const { rows } = await tx.execute(
+          "SELECT text FROM kv WHERE store = 'meta' AND key = 'writer'",
         );
-      for (const r of change.records ?? [])
-        await tx.execute(
-          "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('records', ?, ?, ?)",
-          [
-            r.itemId,
-            JSON.stringify({ itemId: r.itemId, revision: r.revision }),
-            r.record === null ? null : r.record.slice(),
-          ],
-        );
-      if (change.manifest)
-        await tx.execute(
-          "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('meta', 'manifest', ?, ?)",
-          [String(change.manifest.seq), change.manifest.envelope.slice()],
-        );
-      for (const row of change.imports?.put ?? [])
-        await tx.execute(
-          "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('imports', ?, ?, ?)",
-          [
-            importKey(row.order),
-            JSON.stringify({ itemId: row.itemId, order: row.order }),
-            row.record.slice(),
-          ],
-        );
-      for (const order of change.imports?.remove ?? [])
-        await tx.execute("DELETE FROM kv WHERE store = 'imports' AND key = ?", [importKey(order)]);
-      for (const [name, envelope] of Object.entries(change.local ?? {})) {
-        if (envelope === null)
-          await tx.execute("DELETE FROM kv WHERE store = 'local' AND key = ?", [name]);
-        else
-          await tx.execute("INSERT OR REPLACE INTO kv (store, key, blob) VALUES ('local', ?, ?)", [
-            name,
-            envelope.slice(),
+        const current = rows[0] ? textOf(rows[0].text) : undefined;
+        if (this.writer !== undefined && current !== undefined && current !== this.writer)
+          throw new StoreTakenError();
+        this.writer ??= writerId();
+        if (current !== this.writer)
+          await tx.execute(
+            "INSERT OR REPLACE INTO kv (store, key, text) VALUES ('meta', 'writer', ?)",
+            [this.writer],
+          );
+        if (deviceText !== undefined)
+          await tx.execute(
+            "INSERT OR REPLACE INTO kv (store, key, text) VALUES ('device', 'self', ?)",
+            [deviceText],
+          );
+        for (const r of change.records ?? [])
+          await tx.execute(
+            "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('records', ?, ?, ?)",
+            [
+              r.itemId,
+              JSON.stringify({ itemId: r.itemId, revision: r.revision }),
+              r.record === null ? null : r.record.slice(),
+            ],
+          );
+        if (change.manifest)
+          await tx.execute(
+            "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('meta', 'manifest', ?, ?)",
+            [String(change.manifest.seq), change.manifest.envelope.slice()],
+          );
+        for (const row of change.imports?.put ?? [])
+          await tx.execute(
+            "INSERT OR REPLACE INTO kv (store, key, text, blob) VALUES ('imports', ?, ?, ?)",
+            [
+              importKey(row.order),
+              JSON.stringify({ itemId: row.itemId, order: row.order }),
+              row.record.slice(),
+            ],
+          );
+        for (const order of change.imports?.remove ?? [])
+          await tx.execute("DELETE FROM kv WHERE store = 'imports' AND key = ?", [
+            importKey(order),
           ]);
-      }
-    });
+        for (const [name, envelope] of Object.entries(change.local ?? {})) {
+          if (envelope === null)
+            await tx.execute("DELETE FROM kv WHERE store = 'local' AND key = ?", [name]);
+          else
+            await tx.execute(
+              "INSERT OR REPLACE INTO kv (store, key, blob) VALUES ('local', ?, ?)",
+              [name, envelope.slice()],
+            );
+        }
+      });
+    } catch (error) {
+      // Refused or failed: the row still names the previous key, so a fresh one is an orphan.
+      if (newKey !== undefined && newKey !== previousKey)
+        await secureStore.remove(newKey).catch(() => undefined);
+      throw error;
+    }
     if (previousKey !== undefined && previousKey !== newKey && change.device)
       await secureStore.remove(previousKey).catch(() => undefined);
   }
 
-  /** Removes everything this device holds: used when the server says the device was revoked. */
+  /**
+   * Removes everything this device holds: used when the server says the device was revoked, and
+   * by start-over. Never refused, and the caller keeps (or takes) the claim, as on the web.
+   */
   async wipe(): Promise<void> {
+    this.writer ??= writerId();
+    const writer = this.writer;
     await this.db.transaction(async (tx) => {
       for (const name of STORES) await tx.execute('DELETE FROM kv WHERE store = ?', [name]);
+      await tx.execute(
+        "INSERT OR REPLACE INTO kv (store, key, text) VALUES ('meta', 'writer', ?)",
+        [writer],
+      );
     });
     // secure_delete zeroes the freed pages; the write-ahead log still holds earlier versions of
     // them until a checkpoint, so fold it in and truncate it now.
