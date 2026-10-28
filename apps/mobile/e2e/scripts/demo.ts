@@ -44,10 +44,12 @@ const NOTES = [
 ];
 
 const stack = await startStack({ webPort: WEB_PORT, apiPort: API_PORT });
+let appium: { stop: () => Promise<void> } | undefined;
 let stopping = false;
 const stop = async () => {
   if (stopping) return;
   stopping = true;
+  await appium?.stop().catch(() => undefined);
   unreverse(SERIAL, WEB_PORT);
   await stack.stop();
   console.log('demo stopped; its database was dropped');
@@ -90,7 +92,7 @@ try {
   clearAppData(SERIAL);
   reverse(SERIAL, WEB_PORT, WEB_PORT);
   reverse(SERIAL, 8081, 8081);
-  const appium = await startAppium(APPIUM_PORT);
+  appium = await startAppium(APPIUM_PORT);
   const phone = await Phone.connect({
     appiumPort: APPIUM_PORT,
     serial: SERIAL,
@@ -109,6 +111,7 @@ try {
   await phone.waitFor('item-count', 90_000);
   await phone.close();
   await appium.stop();
+  appium = undefined;
   await web.close();
 
   writeFileSync(
