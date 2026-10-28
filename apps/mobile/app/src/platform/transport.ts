@@ -10,6 +10,8 @@ import { secureStore } from './secure-store';
  * - Refresh token (rotating): in the Keystore-backed secure store, so a restart does not force a
  *   new OPAQUE login. It decrypts nothing (INV-06).
  * - `credentials: 'omit'`: no cookie ever goes with a bearer request.
+ * - Recovery session token (SC-8, 15 minutes): in memory only, sent only to /recovery/*, gone
+ *   when the recovery completes or the process ends.
  *
  * Caching: see `installOriginHeader` for why `cache: 'no-store'` is dropped on this server's
  * requests.
@@ -57,6 +59,7 @@ export function mobileTransport(origin: string): MobileTransport {
   installOriginHeader(origin);
   const base: Transport = { baseUrl: `${origin}/api/v1`, credentials: 'omit' };
   let accessToken: string | undefined;
+  let recoveryToken: string | null = null;
   let refreshing: Promise<boolean> | undefined;
 
   const save = async (tokens: TokenPair) => {
@@ -65,6 +68,7 @@ export function mobileTransport(origin: string): MobileTransport {
   };
   const clear = async () => {
     accessToken = undefined;
+    recoveryToken = null;
     await secureStore.remove(REFRESH_TOKEN);
   };
   // One refresh at a time: a rotated refresh token presented twice ends the whole session family.
@@ -103,6 +107,12 @@ export function mobileTransport(origin: string): MobileTransport {
     },
     refresh,
     onTokens: save,
+    async onRecoveryToken(token) {
+      recoveryToken = token;
+    },
+    async recoveryAuthorization() {
+      return recoveryToken === null ? undefined : `Bearer ${recoveryToken}`;
+    },
     clear,
     async hasRefreshToken() {
       return (await secureStore.getText(REFRESH_TOKEN)) !== undefined;

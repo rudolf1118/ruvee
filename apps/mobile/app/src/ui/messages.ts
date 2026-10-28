@@ -55,6 +55,32 @@ export function messageFor(code: VaultErrorCode, retryAfterSeconds?: number): st
       return "This account was created before device keys and can't be enrolled on a device again. Nothing was changed.";
     case 'unsynced_changes':
       return 'Some changes are still waiting to sync or are in conflict. Resolve them, then try again.';
+    case 'bootstrap_failed':
+      return 'This setup token is not valid. It may have expired or been used already. Ask the person who runs your server for a new one (ruvee-admin bootstrap-token).';
+    case 'registration_closed':
+      return 'This server already has an account. Log in instead.';
+    case 'invalid_password':
+      return 'Choose a master password of at least 12 characters.';
+    case 'invalid_username':
+      return 'Use 1 to 64 letters, digits, dots, dashes or underscores.';
+    case 'invalid_recovery_key':
+      return 'That Recovery Key has a typo. Check each group of characters against your kit.';
+    case 'kit_mismatch':
+      return "That Recovery Key doesn't match the one shown for this account.";
+    case 'recovery_failed':
+      return "That username and Recovery Key don't work together. Check both and try again.";
+    case 'cannot_revoke_current':
+      return "You can't remove the device you are using. Log out on it instead.";
+    case 'local_data_other_account':
+      return 'This phone holds a vault of another account. Recovering here erases it from this phone, including changes it has not uploaded yet; its server and other devices keep what they had.';
+    case 'proof_rejected':
+      return "The server didn't accept this request, often because it waited too long. Nothing was changed; try again.";
+    case 'export_first':
+      return 'Export a copy first, or choose to erase without one.';
+    case 'open_elsewhere':
+      return 'Ruvee was opened elsewhere on this phone, so this copy locked. Unlock to continue here.';
+    case 'vault_not_empty':
+      return 'You can import only into a vault that has never held an item, and only once. Nothing was changed.';
     case 'import_in_progress':
       return 'An import is still uploading. You can edit once it is complete.';
     default:

@@ -39,6 +39,8 @@ export type Screen =
   | { readonly name: 'fatal'; readonly message: string }
   | { readonly name: 'server' }
   | { readonly name: 'signin' }
+  | { readonly name: 'create' }
+  | { readonly name: 'recover'; readonly username: string }
   | { readonly name: 'pair'; readonly username: string }
   | { readonly name: 'locked'; readonly username: string; readonly reason?: LockReason }
   | { readonly name: 'vault' }
@@ -536,6 +538,53 @@ class VaultController {
 
   startAgain() {
     this.set({ screen: { name: 'signin' } });
+  }
+
+  // ---- New account and recovery on this phone (SC-8) ----
+
+  showCreate() {
+    this.set({ screen: { name: 'create' } });
+  }
+
+  /** From sign-in (a new phone) or from the lock screen (a forgotten master password). */
+  showRecover(username = '') {
+    this.set({ screen: { name: 'recover', username } });
+  }
+
+  /** Back from the account or recovery screens to where this phone stands. */
+  async cancelOnboarding() {
+    await this.route();
+  }
+
+  setupBegin(bootstrapToken: string, username: string, password: string) {
+    return this.call('setupBegin', { bootstrapToken, username, password });
+  }
+
+  setupVerifyKit(recoveryKey: string) {
+    return this.call('setupVerifyKit', { recoveryKey });
+  }
+
+  async setupFinish() {
+    this.opened(await this.call('setupFinish'));
+  }
+
+  recoveryBegin(username: string, recoveryKey: string) {
+    return this.call('recoveryBegin', { username, recoveryKey });
+  }
+
+  recoverySetPassword(password: string) {
+    return this.call('recoverySetPassword', { password });
+  }
+
+  recoveryVerifyKit(recoveryKey: string) {
+    return this.call('recoveryVerifyKit', { recoveryKey });
+  }
+
+  async recoveryFinish() {
+    const vault = await this.call('recoveryFinish');
+    // The master password changed: a protected copy of the old one is useless now.
+    await this.forgetBiometric();
+    this.opened(vault);
   }
 
   async setAppearance(appearance: AppearancePreference) {

@@ -33,6 +33,7 @@ import {
   BiometricUnlock,
 } from './ui/screens/Security';
 import { SettingsScreen } from './ui/screens/Settings';
+import { CreateAccountScreen, RecoverScreen } from './ui/screens/Setup';
 import { VaultListScreen } from './ui/screens/VaultList';
 import { space, themed, type, useColors, useScheme } from './ui/theme';
 import { useVaultApp, type VaultApp } from './vault/useVaultApp';
@@ -74,6 +75,8 @@ function Root() {
       {screen.name === 'fatal' ? <FatalScreen message={screen.message} /> : null}
       {screen.name === 'server' ? <ServerScreen app={app} /> : null}
       {screen.name === 'signin' ? <SignInScreen app={app} /> : null}
+      {screen.name === 'create' ? <CreateAccountScreen app={app} /> : null}
+      {screen.name === 'recover' ? <RecoverScreen app={app} username={screen.username} /> : null}
       {screen.name === 'pair' ? <PairScreen app={app} username={screen.username} /> : null}
       {screen.name === 'locked' ? (
         <UnlockScreen

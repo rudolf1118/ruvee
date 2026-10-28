@@ -185,9 +185,18 @@ export function SignInScreen({ app }: { app: VaultApp }) {
           size="lg"
         />
       </Card>
-      <T v="caption" ink="muted" center>
-        New to Ruvee? Create your account in the web app first, then log in here.
-      </T>
+      <View style={s.links}>
+        <Link
+          title="New to Ruvee? Create an account"
+          testID="signin-create"
+          onPress={() => app.actions.showCreate()}
+        />
+        <Link
+          title="Forgot your master password? Use your Recovery Kit"
+          testID="signin-recover"
+          onPress={() => app.actions.showRecover()}
+        />
+      </View>
     </Screen>
   );
 }
@@ -474,10 +483,13 @@ export function UnlockScreen({
         />
         {extra}
       </Card>
-      <T v="caption" ink="muted" center>
-        Forgot your master password? Recover with your Recovery Kit in the web app, then add this
-        phone again.
-      </T>
+      <View style={s.links}>
+        <Link
+          title="Forgot your master password? Use your Recovery Kit"
+          testID="unlock-recover"
+          onPress={() => app.actions.showRecover(username)}
+        />
+      </View>
     </Screen>
   );
 }
@@ -598,6 +610,7 @@ const useStyles = themed((c) =>
       paddingRight: space.lg,
       paddingVertical: 4,
     },
+    links: { alignItems: 'center', gap: space.lg, paddingTop: space.sm },
     userInitial: {
       width: 28,
       height: 28,
