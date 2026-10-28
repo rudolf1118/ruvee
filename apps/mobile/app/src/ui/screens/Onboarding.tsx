@@ -1,11 +1,49 @@
 import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { parseServerOrigin } from '../../platform/server-url';
 import { UiError, type LockReason, type VaultApp } from '../../vault/useVaultApp';
-import { Banner, Body, Button, Field, Heading, Screen } from '../kit';
+import { errorText } from '../format';
+import { GlobeIcon, LockIcon, LogoMark, PhoneIcon, ShieldIcon } from '../icons';
+import { Banner, Button, Card, Field, HStack, Link, Screen, Stack, T } from '../kit';
 import { messageFor } from '../messages';
+import { radius, space, themed, useColors } from '../theme';
 
-function errorText(e: unknown): string {
-  return e instanceof UiError ? messageFor(e.code, e.retryAfterSeconds) : messageFor('internal');
+/** Let the spinner render before work that blocks this thread (OPAQUE's key stretching). */
+function soon(run: () => void) {
+  setTimeout(run, 50);
+}
+
+function Hero({ title, body }: { title: string; body: string }) {
+  const s = useStyles();
+  return (
+    <View style={s.hero}>
+      <HStack gap={10}>
+        <LogoMark size={36} />
+        <T v="heading" style={s.wordmark}>
+          ruvee
+        </T>
+      </HStack>
+      <T v="display" header>
+        {title}
+      </T>
+      <T v="body" ink="muted">
+        {body}
+      </T>
+    </View>
+  );
+}
+
+function Feature({ icon, text }: { icon: (color: string) => React.ReactNode; text: string }) {
+  const s = useStyles();
+  const c = useColors();
+  return (
+    <HStack gap={space.md}>
+      <View style={s.featureIcon}>{icon(c.brandText)}</View>
+      <T v="small" ink="secondary" style={s.fill}>
+        {text}
+      </T>
+    </HStack>
+  );
 }
 
 export function ServerScreen({ app }: { app: VaultApp }) {
@@ -24,49 +62,66 @@ export function ServerScreen({ app }: { app: VaultApp }) {
     }
     setBusy(true);
     setError(null);
-    app.setServer(parsed.origin).catch((e: unknown) => {
+    app.actions.setServer(parsed.origin).catch((e: unknown) => {
       setError(errorText(e));
       setBusy(false);
     });
   };
   return (
     <Screen>
-      <Heading>Connect to your server</Heading>
-      <Body>Ruvee is self-hosted. Enter the address of the server you use in your browser.</Body>
+      <Hero
+        title="Your passwords, on your server."
+        body="Ruvee is end-to-end encrypted and self-hosted. Connect to the server you already use in your browser."
+      />
+      <Card>
+        <Field
+          label="Server address"
+          testID="server-url"
+          value={value}
+          onChangeText={setValue}
+          autoCapitalize="none"
+          keyboardType="url"
+          placeholder="https://vault.example.com"
+          onSubmitEditing={submit}
+          returnKeyType="go"
+        />
+        {error ? (
+          <Banner tone="danger" testID="server-error">
+            {error}
+          </Banner>
+        ) : null}
+        <Button title="Continue" testID="server-continue" busy={busy} onPress={submit} size="lg" />
+      </Card>
+      <Stack gap={space.md}>
+        <Feature
+          icon={(c) => <ShieldIcon color={c} size={20} />}
+          text="Your vault is encrypted on this phone. The server only ever sees ciphertext."
+        />
+        <Feature
+          icon={(c) => <PhoneIcon color={c} size={20} />}
+          text="Add this phone from a device you already use. No password is sent to the server."
+        />
+      </Stack>
       <Banner tone="caution">
         Development build. Use synthetic data only; never store real passwords.
       </Banner>
-      <Field
-        label="Server address"
-        testID="server-url"
-        value={value}
-        onChangeText={setValue}
-        autoCapitalize="none"
-        keyboardType="url"
-        placeholder="https://vault.example.com"
-        onSubmitEditing={submit}
-      />
-      {error ? (
-        <Banner tone="danger" testID="server-error">
-          {error}
-        </Banner>
-      ) : null}
-      <Button title="Continue" testID="server-continue" busy={busy} onPress={submit} />
     </Screen>
   );
 }
 
 export function SignInScreen({ app }: { app: VaultApp }) {
+  const s = useStyles();
+  const c = useColors();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = () => {
+    if (!username || !password) return;
     setBusy(true);
     setError(null);
-    // Let the spinner render: OPAQUE's key stretching runs on this thread.
-    setTimeout(() => {
-      app.signIn(username, password).then(
+    soon(() => {
+      app.actions.signIn(username, password).then(
         () => {
           setPassword('');
         },
@@ -75,51 +130,114 @@ export function SignInScreen({ app }: { app: VaultApp }) {
           setBusy(false);
         },
       );
-    }, 50);
+    });
   };
   return (
     <Screen>
-      <Heading>Log in</Heading>
-      <Body>
-        Log in to {app.origin ?? 'your server'}. This phone becomes a new device; you approve it
-        from a device you already use.
-      </Body>
-      <Field
-        label="Username"
-        testID="signin-username"
-        value={username}
-        onChangeText={setUsername}
-        autoCapitalize="none"
-      />
-      <Field
-        label="Master password"
-        testID="signin-password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        textContentType="password"
-        onSubmitEditing={submit}
-      />
-      {error ? (
-        <Banner tone="danger" testID="signin-error">
-          {error}
-        </Banner>
-      ) : null}
-      <Button
+      <Hero
         title="Log in"
-        testID="signin-submit"
-        busy={busy}
-        onPress={submit}
-        disabled={!username || !password}
+        body="This phone becomes a new device on your account. You approve it from a device you already use."
       />
-      <Button
-        title="Use another server"
-        testID="signin-change-server"
-        kind="secondary"
-        onPress={() => void app.changeServer()}
-      />
+      <View style={s.serverChip}>
+        <GlobeIcon color={c.brandText} size={18} />
+        <T v="smallStrong" ink="secondary" numberOfLines={1} style={s.fill}>
+          {app.origin ?? 'your server'}
+        </T>
+        <Link
+          title="Change"
+          testID="signin-change-server"
+          onPress={() => void app.actions.changeServer()}
+        />
+      </View>
+      <Card>
+        <Field
+          label="Username"
+          testID="signin-username"
+          value={username}
+          onChangeText={setUsername}
+          autoCapitalize="none"
+          autoComplete="username"
+          returnKeyType="next"
+        />
+        <Field
+          label="Master password"
+          testID="signin-password"
+          value={password}
+          onChangeText={setPassword}
+          secure
+          autoCapitalize="none"
+          autoComplete="current-password"
+          textContentType="password"
+          onSubmitEditing={submit}
+          returnKeyType="go"
+        />
+        {error ? (
+          <Banner tone="danger" testID="signin-error">
+            {error}
+          </Banner>
+        ) : null}
+        <Button
+          title="Log in"
+          testID="signin-submit"
+          busy={busy}
+          onPress={submit}
+          disabled={!username || !password}
+          size="lg"
+        />
+      </Card>
+      <T v="caption" ink="muted" center>
+        New to Ruvee? Create your account in the web app first, then log in here.
+      </T>
     </Screen>
+  );
+}
+
+function Step({ n, text, done = false }: { n: number; text: string; done?: boolean }) {
+  const s = useStyles();
+  return (
+    <HStack gap={space.md} center={false}>
+      <View style={[s.step, done && s.stepDone]}>
+        <T v="label" ink={done ? 'onBrand' : 'brand'}>
+          {String(n)}
+        </T>
+      </View>
+      <T v="small" ink="secondary" style={s.fill}>
+        {text}
+      </T>
+    </HStack>
+  );
+}
+
+function Pulse() {
+  const s = useStyles();
+  const scale = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(scale, {
+        toValue: 1,
+        duration: 1600,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [scale]);
+  return (
+    <View style={s.pulseBox}>
+      <Animated.View
+        style={[
+          s.pulseRing,
+          {
+            opacity: scale.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
+            transform: [
+              { scale: scale.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.6] }) },
+            ],
+          },
+        ]}
+      />
+      <LogoMark size={56} />
+    </View>
   );
 }
 
@@ -134,19 +252,19 @@ export function PairScreen({ app, username }: { app: VaultApp; username: string 
 
   useEffect(() => {
     alive.current = true;
-    app.needsPairingPassword().then(setNeedsPassword, () => {
+    app.actions.needsPairingPassword().then(setNeedsPassword, () => {
       setNeedsPassword(true);
     });
     return () => {
       alive.current = false;
     };
-  }, [app]);
+  }, [app.actions]);
 
   useEffect(() => {
     if (!waiting) return;
     let timer: ReturnType<typeof setTimeout>;
     const poll = () => {
-      app.pairingStep().then(
+      app.actions.pairingStep().then(
         (done) => {
           if (!done && alive.current) timer = setTimeout(poll, 2000);
         },
@@ -161,13 +279,13 @@ export function PairScreen({ app, username }: { app: VaultApp; username: string 
     return () => {
       clearTimeout(timer);
     };
-  }, [waiting, app]);
+  }, [waiting, app.actions]);
 
   const submit = () => {
     setBusy(true);
     setError(null);
-    setTimeout(() => {
-      app.joinPairing(code.trim(), needsPassword ? password : undefined).then(
+    soon(() => {
+      app.actions.joinPairing(code.trim(), needsPassword ? password : undefined).then(
         () => {
           setPassword('');
           setBusy(false);
@@ -178,45 +296,64 @@ export function PairScreen({ app, username }: { app: VaultApp; username: string 
           setBusy(false);
         },
       );
-    }, 50);
+    });
   };
 
   return (
     <Screen>
-      <Heading>Add this device</Heading>
-      <Body>
-        Signed in as {username}. On a device you already use, open Devices, choose “Add a device”
-        and type the pairing code it shows here.
-      </Body>
+      <Hero
+        title="Add this phone"
+        body={`Signed in as ${username}. One more step: approve this phone from a device you already use.`}
+      />
       {waiting ? (
-        <Banner testID="pair-waiting">Waiting for approval on your other device…</Banner>
+        <Card>
+          <Pulse />
+          <T v="subheading" center testID="pair-waiting">
+            Waiting for approval on your other device…
+          </T>
+          <T v="small" ink="muted" center>
+            Approve “a new Android device” there. This screen opens your vault by itself.
+          </T>
+        </Card>
       ) : (
         <>
-          <Field
-            label="Pairing code"
-            testID="pair-code"
-            value={code}
-            onChangeText={setCode}
-            autoCapitalize="characters"
-            placeholder="PC1-…"
-          />
-          {needsPassword ? (
-            <Field
-              label="Master password"
-              testID="pair-password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
+          <Card>
+            <Step
+              n={1}
+              text="On a device you already use, open Devices and choose “Add a device”."
             />
-          ) : null}
-          <Button
-            title="Add this device"
-            testID="pair-submit"
-            busy={busy}
-            onPress={submit}
-            disabled={!code}
-          />
+            <Step n={2} text="Type the pairing code it shows into the field below." />
+            <Step n={3} text="Approve this phone there when it asks." />
+          </Card>
+          <Card>
+            <Field
+              label="Pairing code"
+              testID="pair-code"
+              value={code}
+              onChangeText={setCode}
+              autoCapitalize="characters"
+              placeholder="PC1-…"
+              mono
+            />
+            {needsPassword ? (
+              <Field
+                label="Master password"
+                testID="pair-password"
+                value={password}
+                onChangeText={setPassword}
+                secure
+                autoCapitalize="none"
+              />
+            ) : null}
+            <Button
+              title="Add this phone"
+              testID="pair-submit"
+              busy={busy}
+              onPress={submit}
+              disabled={!code}
+              size="lg"
+            />
+          </Card>
         </>
       )}
       {error ? (
@@ -231,7 +368,7 @@ export function PairScreen({ app, username }: { app: VaultApp; username: string 
 const LOCK_REASON: Record<LockReason, string> = {
   manual: 'Locked.',
   background: 'Locked when Ruvee left the screen.',
-  idle: 'Locked after 15 minutes without activity.',
+  idle: 'Locked after a while without activity.',
   session_expired: 'Your session ended. Unlock again to continue.',
   logout: 'Logged out of the server. Your encrypted copy stays on this device.',
 };
@@ -240,21 +377,27 @@ export function UnlockScreen({
   app,
   username,
   reason,
+  extra,
 }: {
   app: VaultApp;
   username: string;
   reason?: LockReason;
+  /** Shown under the password (the biometric button). */
+  extra?: React.ReactNode;
 }) {
+  const s = useStyles();
+  const c = useColors();
   const [password, setPassword] = useState('');
   const [previous, setPrevious] = useState('');
   const [needsPrevious, setNeedsPrevious] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = () => {
+    if (!password) return;
     setBusy(true);
     setError(null);
-    setTimeout(() => {
-      app.unlock(password, needsPrevious ? previous : undefined).then(
+    soon(() => {
+      app.actions.unlock(password, needsPrevious ? previous : undefined).then(
         () => {
           setPassword('');
           setPrevious('');
@@ -266,58 +409,100 @@ export function UnlockScreen({
           setBusy(false);
         },
       );
-    }, 50);
+    });
   };
   return (
     <Screen>
-      <Heading>Unlock Ruvee</Heading>
-      <Body muted>{username}</Body>
-      {reason ? <Banner testID="lock-reason">{LOCK_REASON[reason]}</Banner> : null}
-      <Field
-        label="Master password"
-        testID="unlock-password"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        textContentType="password"
-        onSubmitEditing={submit}
-      />
-      {needsPrevious ? (
+      <View style={s.unlockHead}>
+        <View style={s.lockBadge}>
+          <LockIcon color={c.onBrand} size={30} />
+        </View>
+        <T v="title" center header>
+          Unlock Ruvee
+        </T>
+        <View style={s.userPill}>
+          <View style={s.userInitial}>
+            <T v="label" ink="brand">
+              {username.charAt(0).toUpperCase() || '?'}
+            </T>
+          </View>
+          <T v="smallStrong" ink="secondary">
+            {username}
+          </T>
+        </View>
+        {reason ? (
+          <T v="small" ink="muted" center testID="lock-reason">
+            {LOCK_REASON[reason]}
+          </T>
+        ) : null}
+      </View>
+      <Card>
         <Field
-          label="Previous master password"
-          testID="unlock-previous-password"
-          value={previous}
-          onChangeText={setPrevious}
-          secureTextEntry
+          label="Master password"
+          testID="unlock-password"
+          value={password}
+          onChangeText={setPassword}
+          secure
           autoCapitalize="none"
+          textContentType="password"
+          autoComplete="current-password"
+          onSubmitEditing={submit}
+          returnKeyType="go"
         />
-      ) : null}
-      {error ? (
-        <Banner tone="danger" testID="unlock-error">
-          {error}
-        </Banner>
-      ) : null}
-      <Button
-        title="Unlock"
-        testID="unlock-submit"
-        busy={busy}
-        onPress={submit}
-        disabled={!password}
-      />
+        {needsPrevious ? (
+          <Field
+            label="Previous master password"
+            testID="unlock-previous-password"
+            value={previous}
+            onChangeText={setPrevious}
+            secure
+            autoCapitalize="none"
+          />
+        ) : null}
+        {error ? (
+          <Banner tone="danger" testID="unlock-error">
+            {error}
+          </Banner>
+        ) : null}
+        <Button
+          title="Unlock"
+          testID="unlock-submit"
+          busy={busy}
+          onPress={submit}
+          disabled={!password}
+          size="lg"
+        />
+        {extra}
+      </Card>
+      <T v="caption" ink="muted" center>
+        Forgot your master password? Recover with your Recovery Kit in the web app, then add this
+        phone again.
+      </T>
     </Screen>
   );
 }
 
 export function RevokedScreen({ app }: { app: VaultApp }) {
+  const s = useStyles();
+  const c = useColors();
   return (
     <Screen>
-      <Heading>This device was removed</Heading>
-      <Body>{messageFor('device_revoked')}</Body>
+      <View style={s.unlockHead}>
+        <View style={[s.lockBadge, { backgroundColor: c.danger }]}>
+          <PhoneIcon color={c.onBrand} size={30} />
+        </View>
+        <T v="title" center header>
+          This phone was removed
+        </T>
+        <T v="body" ink="muted" center>
+          {messageFor('device_revoked')}
+        </T>
+      </View>
       <Button
         title="Set up again"
         testID="revoked-start-again"
-        onPress={() => void app.startAgain()}
+        onPress={() => app.actions.startAgain()}
+        size="lg"
       />
     </Screen>
   );
@@ -326,11 +511,100 @@ export function RevokedScreen({ app }: { app: VaultApp }) {
 export function FatalScreen({ message }: { message: string }) {
   return (
     <Screen>
-      <Heading>Ruvee can't start</Heading>
+      <Hero title="Ruvee can't start" body="Nothing was opened or changed." />
       <Banner tone="danger" testID="fatal">
-        A safety check failed ({message}). Nothing was opened or changed. Reinstall the app or
-        contact the person who runs your server.
+        A safety check failed ({message}). Reinstall the app or contact the person who runs your
+        server.
       </Banner>
     </Screen>
   );
 }
+
+const useStyles = themed((c) =>
+  StyleSheet.create({
+    fill: { flex: 1 },
+    hero: { gap: space.md, paddingTop: space.xxl, paddingBottom: space.sm },
+    wordmark: { letterSpacing: -0.5 },
+    featureIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 12,
+      backgroundColor: c.brandTint,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    serverChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      backgroundColor: c.brandWash,
+      borderColor: c.brandLine,
+      borderWidth: 1,
+      borderRadius: radius.pill,
+      paddingHorizontal: space.lg,
+      paddingVertical: 10,
+    },
+    step: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: c.brandSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepDone: { backgroundColor: c.brand },
+    pulseBox: {
+      alignSelf: 'center',
+      width: 110,
+      height: 110,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pulseRing: {
+      position: 'absolute',
+      width: 110,
+      height: 110,
+      borderRadius: 55,
+      backgroundColor: c.brand,
+    },
+    unlockHead: {
+      alignItems: 'center',
+      gap: space.md,
+      paddingTop: space.xxxl,
+      paddingBottom: space.md,
+    },
+    lockBadge: {
+      width: 72,
+      height: 72,
+      borderRadius: 24,
+      backgroundColor: c.brand,
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: c.brand,
+      shadowOpacity: 0.4,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 8,
+    },
+    userPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      backgroundColor: c.surface,
+      borderColor: c.line,
+      borderWidth: 1,
+      borderRadius: radius.pill,
+      paddingLeft: 4,
+      paddingRight: space.lg,
+      paddingVertical: 4,
+    },
+    userInitial: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      backgroundColor: c.brandSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  }),
+);

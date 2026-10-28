@@ -1,6 +1,22 @@
 import { useState } from 'react';
-import { Pressable, StatusBar, StyleSheet, Text, View, useColorScheme } from 'react-native';
-import { themed } from './ui/theme';
+import { Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { LogoMark } from './ui/icons';
+import { ToastProvider } from './ui/kit';
+import { Navigator, type Route } from './ui/nav';
+import {
+  ActivityScreen,
+  AddDeviceScreen,
+  ChangePasswordScreen,
+  DevicesScreen,
+  EraseScreen,
+  ExportScreen,
+  RecoveryKitScreen,
+  SecretKeyScreen,
+} from './ui/screens/Account';
+import { EditScreen } from './ui/screens/Edit';
+import { GeneratorScreen } from './ui/screens/Generator';
+import { ItemScreen } from './ui/screens/Item';
 import {
   FatalScreen,
   PairScreen,
@@ -9,13 +25,26 @@ import {
   SignInScreen,
   UnlockScreen,
 } from './ui/screens/Onboarding';
-import { VaultScreen } from './ui/screens/Vault';
-import { useVaultApp } from './vault/useVaultApp';
+import { AutofillScreen, BiometricsScreen } from './ui/screens/Security';
+import { SettingsScreen } from './ui/screens/Settings';
+import { VaultListScreen } from './ui/screens/VaultList';
+import { space, themed, type, useColors, useScheme } from './ui/theme';
+import { useVaultApp, type VaultApp } from './vault/useVaultApp';
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ToastProvider>
+        <Root />
+      </ToastProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function Root() {
   const app = useVaultApp();
   const styles = useStyles();
-  const scheme = useColorScheme();
+  const scheme = useScheme();
   const [compat, setCompat] = useState(false);
 
   if (__DEV__ && compat) {
@@ -26,16 +55,16 @@ export default function App() {
 
   const screen = app.screen;
   return (
-    // Any touch counts as activity for the 15-minute lock; it never claims the responder.
+    // Any touch counts as activity for the idle lock; it never claims the responder.
     <View
       style={styles.root}
       onStartShouldSetResponderCapture={() => {
-        app.touched();
+        app.actions.touched();
         return false;
       }}
     >
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} />
-      {screen.name === 'boot' ? <View style={styles.root} /> : null}
+      {screen.name === 'boot' ? <Splash /> : null}
       {screen.name === 'fatal' ? <FatalScreen message={screen.message} /> : null}
       {screen.name === 'server' ? <ServerScreen app={app} /> : null}
       {screen.name === 'signin' ? <SignInScreen app={app} /> : null}
@@ -47,7 +76,7 @@ export default function App() {
           {...(screen.reason ? { reason: screen.reason } : {})}
         />
       ) : null}
-      {screen.name === 'vault' ? <VaultScreen app={app} /> : null}
+      {screen.name === 'vault' ? <Main app={app} /> : null}
       {screen.name === 'revoked' ? <RevokedScreen app={app} /> : null}
       {__DEV__ && (screen.name === 'server' || screen.name === 'signin') ? (
         <Pressable
@@ -59,10 +88,69 @@ export default function App() {
           <Text style={styles.devText}>Native compatibility checks (development)</Text>
         </Pressable>
       ) : null}
-      {/* While the system shows the app switcher or a dialog, cover the vault. */}
+      {/* While the app is not in front (the app switcher, a system dialog), cover the vault. */}
       {app.covered && screen.name === 'vault' ? (
-        <View testID="privacy-cover" style={styles.cover} />
+        <View testID="privacy-cover" style={styles.cover}>
+          <LogoMark size={64} />
+        </View>
       ) : null}
+    </View>
+  );
+}
+
+function Main({ app }: { app: VaultApp }) {
+  return (
+    <Navigator
+      render={(route: Route) => {
+        switch (route.name) {
+          case 'vault':
+            return <VaultListScreen app={app} />;
+          case 'item':
+            return <ItemScreen app={app} id={route.id} />;
+          case 'edit':
+            return <EditScreen app={app} draft={route.draft} />;
+          case 'generator':
+            return <GeneratorScreen />;
+          case 'settings':
+            return (
+              <SettingsScreen app={app} extras={{ biometricLabel: 'Off', autofillLabel: 'Off' }} />
+            );
+          case 'devices':
+            return <DevicesScreen app={app} />;
+          case 'addDevice':
+            return <AddDeviceScreen app={app} />;
+          case 'activity':
+            return <ActivityScreen app={app} />;
+          case 'changePassword':
+            return <ChangePasswordScreen app={app} onChanged={async () => undefined} />;
+          case 'recoveryKit':
+            return <RecoveryKitScreen app={app} />;
+          case 'secretKey':
+            return <SecretKeyScreen app={app} />;
+          case 'export':
+            return <ExportScreen app={app} />;
+          case 'erase':
+            return <EraseScreen app={app} />;
+          case 'biometrics':
+            return <BiometricsScreen app={app} />;
+          case 'autofill':
+            return <AutofillScreen app={app} />;
+        }
+      }}
+    />
+  );
+}
+
+function Splash() {
+  const c = useColors();
+  return (
+    <View
+      style={[
+        StyleSheet.absoluteFill,
+        { backgroundColor: c.canvas, alignItems: 'center', justifyContent: 'center' },
+      ]}
+    >
+      <LogoMark size={72} />
     </View>
   );
 }
@@ -70,8 +158,18 @@ export default function App() {
 const useStyles = themed((c) =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: c.canvas },
-    dev: { padding: 16, alignItems: 'center' },
-    devText: { color: c.inkMuted, fontSize: 13 },
-    cover: { ...StyleSheet.absoluteFill, backgroundColor: c.canvas },
+    dev: {
+      padding: space.lg,
+      paddingBottom: space.xxl,
+      alignItems: 'center',
+      backgroundColor: c.canvas,
+    },
+    devText: { ...type.caption, color: c.inkMuted },
+    cover: {
+      ...StyleSheet.absoluteFill,
+      backgroundColor: c.canvas,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
   }),
 );
