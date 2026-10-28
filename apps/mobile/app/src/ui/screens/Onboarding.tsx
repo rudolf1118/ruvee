@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
 import { parseServerOrigin } from '../../platform/server-url';
 import { UiError, type LockReason, type VaultApp } from '../../vault/useVaultApp';
 import { errorText } from '../format';
@@ -221,6 +221,11 @@ function Pulse() {
   const s = useStyles();
   const scale = useRef(new Animated.Value(0)).current;
   useEffect(() => {
+    let reduce = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((on) => {
+      reduce = on;
+      if (on) loop.stop();
+    });
     const loop = Animated.loop(
       Animated.timing(scale, {
         toValue: 1,
@@ -229,7 +234,7 @@ function Pulse() {
         useNativeDriver: true,
       }),
     );
-    loop.start();
+    if (!reduce) loop.start();
     return () => loop.stop();
   }, [scale]);
   return (

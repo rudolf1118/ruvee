@@ -20,9 +20,10 @@ export function CompatScreen({ onClose }: { onClose: () => void }) {
       setResults((prev) => [...prev, r]);
     }).then((all) => {
       const failed = all.filter((r) => !r.ok).length;
-      console.log(
-        `RUVEE_COMPAT_SUMMARY ${JSON.stringify({ total: all.length, failed, results: all })}`,
-      );
+      // One line per check: logcat cuts a line at about 4,000 characters, which one summary of
+      // every check outgrew. The summary line comes last and marks the run as complete.
+      for (const result of all) console.log(`RUVEE_COMPAT_RESULT ${JSON.stringify(result)}`);
+      console.log(`RUVEE_COMPAT_SUMMARY ${JSON.stringify({ total: all.length, failed })}`);
       setState('done');
     });
   }, []);

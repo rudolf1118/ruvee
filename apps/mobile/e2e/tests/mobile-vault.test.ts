@@ -234,6 +234,7 @@ test(
           assert.match(await phone.text('unlock-error', 30_000), /not the right master password/);
           await phone.type('unlock-password', MASTER);
           await phone.tap('unlock-submit');
+          await phone.declineBiometricOffer();
           assert.equal(await phone.text('item-count', 60_000), '3 items');
         },
         st,

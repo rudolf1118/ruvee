@@ -82,6 +82,9 @@ export class Phone {
         'appium:uiautomator2ServerLaunchTimeout': 120_000,
       },
     });
+    // The app has looping animations (the pairing screen's pulse): UiAutomator would wait for an
+    // idle screen up to 10 s before every lookup. Every wait in these tests is explicit instead.
+    await driver.updateSettings({ waitForIdleTimeout: 100 });
     mkdirSync(params.artifacts, { recursive: true });
     return new Phone(driver, params.artifacts);
   }
@@ -109,6 +112,21 @@ export class Phone {
       text,
     });
     await this.driver.hideKeyboard().catch(() => undefined);
+  }
+
+  /**
+   * After the first password unlock on a phone with an enrolled fingerprint, Ruvee offers
+   * biometric unlock once; tests that do not use it decline. Nothing happens if it is not offered.
+   */
+  async declineBiometricOffer(timeout = 8_000): Promise<void> {
+    const decline = this.el('biometric-offer-decline');
+    try {
+      await decline.waitForDisplayed({ timeout });
+    } catch {
+      return;
+    }
+    await decline.click();
+    await decline.waitForDisplayed({ timeout: 10_000, reverse: true });
   }
 
   async text(testID: string, timeout = 30_000): Promise<string> {

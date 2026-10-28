@@ -24,9 +24,16 @@ for _ in $(seq 1 450); do
   fi
   sleep 2
 done
-"$adb" -s "$serial" logcat -d -s ReactNativeJS:V | grep RUVEE_COMPAT_SUMMARY | tail -1 | sed 's/.*RUVEE_COMPAT_SUMMARY //' > "$out"
+"$adb" -s "$serial" logcat -d -s ReactNativeJS:V > "$out.log"
 node -e '
-const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const fs = require("fs");
+const lines = fs.readFileSync(process.argv[1] + ".log", "utf8").split("\n");
+const pick = (tag) => lines.filter((l) => l.includes(tag + " ")).map((l) => JSON.parse(l.slice(l.indexOf(tag + " ") + tag.length + 1)));
+const summary = pick("RUVEE_COMPAT_SUMMARY").at(-1);
+const results = pick("RUVEE_COMPAT_RESULT").slice(-summary.total);
+const r = { ...summary, results };
+fs.writeFileSync(process.argv[1], JSON.stringify(r, null, 2));
+fs.rmSync(process.argv[1] + ".log");
 for (const x of r.results)
   console.log(`${x.ok ? "PASS" : "FAIL"}  ${x.group} / ${x.id}  ${x.ms} ms  ${x.detail ?? ""}${x.error ?? ""}`);
 console.log(`total ${r.total}, failed ${r.failed}`);
