@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only, merged into the main manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- An autofill target for tests; exported so adb can open it. Not in release builds. -->
+        <activity
+            android:name=".debug.AutofillTestActivity"
+            android:label="Autofill test"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:exported="true" />
+    </application>
+</manifest>

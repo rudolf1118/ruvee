@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Ruvee</string>
+    <string name="autofill_unlock">Unlock Ruvee to fill</string>
 </resources>

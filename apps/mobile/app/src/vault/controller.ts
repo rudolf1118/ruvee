@@ -10,6 +10,7 @@ import type {
 } from '@ruvee/vault';
 import { AppState, type AppStateStatus } from 'react-native';
 import { nativeOpaqueClient } from '../crypto/opaque-client';
+import { biometric, BiometricError, type BiometricStatus } from '../platform/biometric';
 import { clipboard } from '../platform/clipboard';
 import { MobileDeviceStore } from '../storage/device-store';
 import { setAppearancePreference, type AppearancePreference } from '../ui/theme';
@@ -28,6 +29,9 @@ import { startVault, VaultCallError, type VaultRuntime } from './runtime';
  *   forgets the tokens;
  * - a process that dies takes every key with it: keys live only in this process's memory, so a
  *   restart always starts locked.
+ *
+ * Biometric unlock (src/platform/biometric.ts) only replaces typing the master password: the
+ * password comes out of a biometric-bound Keystore key and goes through the same engine unlock.
  */
 
 export type Screen =
@@ -61,6 +65,9 @@ export interface Snapshot {
   readonly username: string;
   readonly deviceId: string | null;
   readonly preferences: Preferences;
+  readonly biometric: BiometricStatus;
+  /** Shown once after a password unlock: whether to turn biometric unlock on. */
+  readonly offerBiometric: boolean;
 }
 
 export class UiError extends Error {
@@ -84,6 +91,9 @@ const EXTERNAL_HOLD_MS = 2 * 60_000;
 const SERVER_SETTING = 'serverOrigin';
 const APPEARANCE_SETTING = 'appearance';
 const AUTO_LOCK_SETTING = 'autoLockMinutes';
+const BIOMETRIC_OFFERED_SETTING = 'biometricOffered';
+/** How long the password just typed may wait in memory for the "turn on biometrics?" answer. */
+const OFFER_TTL_MS = 60_000;
 
 type Params<M extends VaultMethod> =
   Parameters<VaultMethods[M]> extends [] ? [] : Parameters<VaultMethods[M]>;
@@ -100,7 +110,12 @@ class VaultController {
     username: '',
     deviceId: null,
     preferences: { appearance: 'system', autoLockMinutes: 15 },
+    biometric: { availability: 'unavailable', enabled: false, username: null, securityLevel: null },
+    offerBiometric: false,
   };
+  /** The password of the unlock that raised the offer; dropped on answer, lock or timeout. */
+  private offeredPassword: string | null = null;
+  private offerTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly listeners = new Set<() => void>();
   private store: MobileDeviceStore | null = null;
   private runtime: VaultRuntime | null = null;
@@ -169,6 +184,7 @@ class VaultController {
       const saved = await s.setting(SERVER_SETTING);
       if (saved) await this.connect(saved);
       await this.route();
+      await this.refreshBiometric();
     } catch (e) {
       // A crypto self-test failure lands here too: the vault never opens on primitives that
       // disagree with the web (src/crypto/ruvee-crypto.ts).
@@ -188,6 +204,7 @@ class VaultController {
       this.runtime?.lock();
       if (event.reason === 'device_revoked') {
         void current?.forgetTokens().catch(() => undefined);
+        void this.forgetBiometric();
         clipboard.clear();
         this.set({ ...this.clearVaultView(), screen: { name: 'revoked' } });
       } else
@@ -246,6 +263,7 @@ class VaultController {
   private lockNow(reason: LockReason) {
     const r = this.runtime;
     if (!r) return;
+    this.dropOffer();
     this.open = false;
     r.lock();
     const s = this.snapshot.screen;
@@ -341,6 +359,103 @@ class VaultController {
       previousPassword ? { password, previousPassword } : { password },
     );
     this.opened(vault);
+    await this.maybeOfferBiometric(password);
+  }
+
+  /**
+   * Unlock with the password the biometric key protects. The engine checks it like a typed one;
+   * if it no longer opens the vault (the password was changed on another device), biometric
+   * unlock is turned off and the user types the new password.
+   */
+  async unlockWithBiometric(): Promise<'unlocked' | 'cancelled'> {
+    let password: string;
+    try {
+      password = await biometric.unlock();
+    } catch (e) {
+      await this.refreshBiometric();
+      if (e instanceof BiometricError && e.reason === 'cancelled') return 'cancelled';
+      throw e;
+    }
+    try {
+      this.opened(await this.call('unlock', { password }));
+      return 'unlocked';
+    } catch (e) {
+      const error = toUiError(e);
+      if (error.code === 'wrong_password' || error.code === 'previous_password_required') {
+        await this.forgetBiometric();
+        throw new BiometricError('invalidated');
+      }
+      throw error;
+    }
+  }
+
+  private async maybeOfferBiometric(password: string) {
+    const status = await this.refreshBiometric();
+    if (status.availability !== 'available' || status.enabled) return;
+    if ((await this.store?.setting(BIOMETRIC_OFFERED_SETTING)) === '1') return;
+    this.dropOffer();
+    this.offeredPassword = password;
+    this.offerTimer = setTimeout(() => this.dropOffer(), OFFER_TTL_MS);
+    this.set({ offerBiometric: true });
+  }
+
+  private dropOffer() {
+    this.offeredPassword = null;
+    if (this.offerTimer) clearTimeout(this.offerTimer);
+    this.offerTimer = null;
+    if (this.snapshot.offerBiometric) this.set({ offerBiometric: false });
+  }
+
+  /** The answer to the one-time offer after a password unlock. */
+  async answerBiometricOffer(accept: boolean) {
+    const password = this.offeredPassword;
+    this.dropOffer();
+    await this.store?.putSetting(BIOMETRIC_OFFERED_SETTING, '1');
+    if (accept && password) await this.enableBiometricWith(password);
+  }
+
+  /** From Settings: the master password is checked by the engine first. */
+  async enableBiometric(password: string) {
+    this.opened(await this.call('unlock', { password }));
+    await this.enableBiometricWith(password);
+  }
+
+  private async enableBiometricWith(password: string) {
+    try {
+      await biometric.enable(this.snapshot.username, password);
+    } finally {
+      await this.refreshBiometric();
+    }
+  }
+
+  async disableBiometric() {
+    await this.forgetBiometric();
+  }
+
+  /** After this phone changed the master password: protect the new one, or turn it off. */
+  async passwordChanged(newPassword: string) {
+    if (!this.snapshot.biometric.enabled) return;
+    try {
+      await this.enableBiometricWith(newPassword);
+    } catch {
+      await this.forgetBiometric();
+    }
+  }
+
+  async refreshBiometric(): Promise<BiometricStatus> {
+    let status = await biometric.status();
+    // A protected password for another account (this phone was set up again) is not used.
+    if (status.enabled && this.snapshot.username && status.username !== this.snapshot.username) {
+      await biometric.disable();
+      status = await biometric.status();
+    }
+    this.set({ biometric: status });
+    return status;
+  }
+
+  private async forgetBiometric() {
+    await biometric.disable();
+    await this.refreshBiometric();
   }
 
   lock() {
@@ -350,6 +465,7 @@ class VaultController {
   async logout() {
     await this.call('logout');
     await this.runtime?.forgetTokens();
+    await this.forgetBiometric();
     clipboard.clear();
     this.lockNow('logout');
   }
@@ -411,6 +527,7 @@ class VaultController {
       conflictsSeen,
     });
     await this.runtime?.forgetTokens();
+    await this.forgetBiometric();
     clipboard.clear();
     this.open = false;
     this.set({ ...this.clearVaultView(), username: '', deviceId: null });

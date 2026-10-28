@@ -2,6 +2,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!--
       Storage policy (docs/mobile/storage-policy.md): nothing of the app's leaves the device by
@@ -34,5 +35,28 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
       </activity>
+
+      <!-- The autofill screen (docs/mobile/storage-policy.md §Autofill): opened only by Ruvee's
+           own autofill service through a PendingIntent, never by other apps. -->
+      <activity
+        android:name=".autofill.AutofillActivity"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:windowSoftInputMode="adjustResize"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:exported="false" />
+
+      <service
+        android:name=".autofill.RuveeAutofillService"
+        android:label="@string/app_name"
+        android:permission="android.permission.BIND_AUTOFILL_SERVICE"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.service.autofill.AutofillService" />
+        </intent-filter>
+        <meta-data android:name="android.autofill" android:resource="@xml/autofill_service" />
+      </service>
     </application>
 </manifest>

@@ -25,7 +25,13 @@ import {
   SignInScreen,
   UnlockScreen,
 } from './ui/screens/Onboarding';
-import { AutofillScreen, BiometricsScreen } from './ui/screens/Security';
+import { useAutofillStatus } from './platform/autofill';
+import {
+  AutofillScreen,
+  BiometricOffer,
+  BiometricsScreen,
+  BiometricUnlock,
+} from './ui/screens/Security';
 import { SettingsScreen } from './ui/screens/Settings';
 import { VaultListScreen } from './ui/screens/VaultList';
 import { space, themed, type, useColors, useScheme } from './ui/theme';
@@ -74,6 +80,9 @@ function Root() {
           app={app}
           username={screen.username}
           {...(screen.reason ? { reason: screen.reason } : {})}
+          {...(app.biometric.enabled
+            ? { extra: <BiometricUnlock app={app} auto={screen.reason !== 'logout'} /> }
+            : {})}
         />
       ) : null}
       {screen.name === 'vault' ? <Main app={app} /> : null}
@@ -99,45 +108,69 @@ function Root() {
 }
 
 function Main({ app }: { app: VaultApp }) {
+  const [autofillStatus] = useAutofillStatus();
+  const extras = {
+    biometricLabel: app.biometric.enabled
+      ? 'On'
+      : app.biometric.availability === 'available'
+        ? 'Off'
+        : 'Not set up',
+    autofillLabel: !autofillStatus.supported
+      ? 'Not available'
+      : autofillStatus.enabled
+        ? 'On'
+        : 'Off',
+  };
   return (
-    <Navigator
-      render={(route: Route) => {
-        switch (route.name) {
-          case 'vault':
-            return <VaultListScreen app={app} />;
-          case 'item':
-            return <ItemScreen app={app} id={route.id} />;
-          case 'edit':
-            return <EditScreen app={app} draft={route.draft} />;
-          case 'generator':
-            return <GeneratorScreen />;
-          case 'settings':
-            return (
-              <SettingsScreen app={app} extras={{ biometricLabel: 'Off', autofillLabel: 'Off' }} />
-            );
-          case 'devices':
-            return <DevicesScreen app={app} />;
-          case 'addDevice':
-            return <AddDeviceScreen app={app} />;
-          case 'activity':
-            return <ActivityScreen app={app} />;
-          case 'changePassword':
-            return <ChangePasswordScreen app={app} onChanged={async () => undefined} />;
-          case 'recoveryKit':
-            return <RecoveryKitScreen app={app} />;
-          case 'secretKey':
-            return <SecretKeyScreen app={app} />;
-          case 'export':
-            return <ExportScreen app={app} />;
-          case 'erase':
-            return <EraseScreen app={app} />;
-          case 'biometrics':
-            return <BiometricsScreen app={app} />;
-          case 'autofill':
-            return <AutofillScreen app={app} />;
-        }
-      }}
-    />
+    <>
+      <Navigator
+        render={(route: Route) => {
+          switch (route.name) {
+            case 'vault':
+              return <VaultListScreen app={app} />;
+            case 'item':
+              return <ItemScreen app={app} id={route.id} />;
+            case 'edit':
+              return <EditScreen app={app} draft={route.draft} />;
+            case 'generator':
+              return <GeneratorScreen />;
+            case 'settings':
+              return (
+                <SettingsScreen
+                  app={app}
+                  extras={{ biometricLabel: 'Off', autofillLabel: 'Off' }}
+                />
+              );
+            case 'devices':
+              return <DevicesScreen app={app} />;
+            case 'addDevice':
+              return <AddDeviceScreen app={app} />;
+            case 'activity':
+              return <ActivityScreen app={app} />;
+            case 'changePassword':
+              return (
+                <ChangePasswordScreen
+                  app={app}
+                  onChanged={(next) => app.actions.passwordChanged(next)}
+                />
+              );
+            case 'recoveryKit':
+              return <RecoveryKitScreen app={app} />;
+            case 'secretKey':
+              return <SecretKeyScreen app={app} />;
+            case 'export':
+              return <ExportScreen app={app} />;
+            case 'erase':
+              return <EraseScreen app={app} />;
+            case 'biometrics':
+              return <BiometricsScreen app={app} />;
+            case 'autofill':
+              return <AutofillScreen app={app} />;
+          }
+        }}
+      />
+      <BiometricOffer app={app} />
+    </>
   );
 }
 
