@@ -54,8 +54,11 @@ export const uuidSchema = z
  * (`PLATFORM_CODES` in @ruvee/crypto).
  */
 export const platformSchema = z.enum(['web', 'extension', 'ios', 'android']);
-/** Registration and recovery use cookie sessions, so they happen in the web app. */
-export const webPlatformSchema = z.literal('web');
+/**
+ * Platforms that can create an account or recover one (SC-8): the web app with cookie sessions,
+ * and the mobile apps with bearer tokens, as at login. The extension does neither.
+ */
+export const accountPlatformSchema = z.enum(['web', 'ios', 'android']);
 export const devicePlatformSchema = z.enum(['web', 'extension', 'ios', 'android']);
 export const deviceStatusSchema = z.enum(['pending', 'active', 'revoked']);
 
@@ -136,7 +139,7 @@ export const registerFinishRequestSchema = z.strictObject({
   accountId: uuidSchema,
   device: z.strictObject({
     id: uuidSchema,
-    platform: webPlatformSchema,
+    platform: accountPlatformSchema,
     label: deviceLabelSchema.optional(),
   }),
   keys: accountKeyMaterialSchema,

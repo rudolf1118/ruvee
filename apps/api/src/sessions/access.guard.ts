@@ -120,10 +120,12 @@ export class AccessGuard implements CanActivate {
       if (bearer === undefined) throw new ApiException('unauthenticated');
     }
     // A bearer request skips CSRF only where that token is the credential checked below. An
-    // unauthenticated, recovery or reopen route never reads it, so a header of any value must not
-    // exempt the request (follow-up review F-6).
+    // unauthenticated or reopen route never reads it, so a header of any value must not exempt the
+    // request (follow-up review F-6). Recovery reads it for mobile devices only (SC-8); a web
+    // device's recovery session presented as a bearer is refused below.
     const authenticatesBearer =
-      bearer !== undefined && (level === 'session' || level === 'active' || level === 'step-up');
+      bearer !== undefined &&
+      (level === 'session' || level === 'active' || level === 'step-up' || level === 'recovery');
     if (!authenticatesBearer && !SAFE_METHODS.has(req.method)) {
       // A listed extension may call the unauthenticated endpoints it uses (login and refresh,
       // marked on the handler; review R23), but never with a cookie: it fetches with
@@ -145,9 +147,14 @@ export class AccessGuard implements CanActivate {
     if (level === 'none') return true;
     if (level === 'recovery') {
       if (routeClass !== 'recovery') throw new ApiException('internal_error');
-      if (bearer !== undefined) throw new ApiException('unauthenticated');
+      // A mobile device's recovery session arrives as a bearer token, a web device's as its own
+      // cookie; the session service checks that the way matches the device (SC-8).
       req.ruveeSession = this.limited(
-        await this.sessions.authenticateRecovery(readCookie(req, this.sessions.recoveryCookieName)),
+        bearer !== undefined
+          ? await this.sessions.authenticateRecovery(bearer, new Date(), 'bearer')
+          : await this.sessions.authenticateRecovery(
+              readCookie(req, this.sessions.recoveryCookieName),
+            ),
       );
       return true;
     }

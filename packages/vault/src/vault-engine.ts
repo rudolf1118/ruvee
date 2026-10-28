@@ -646,7 +646,7 @@ export class VaultEngine {
           username: setup.username,
           registrationRecord: setup.registrationRecord,
           accountId: setup.accountId,
-          device: { id: setup.deviceId, platform: 'web' },
+          device: { id: setup.deviceId, platform: this.accountPlatform() },
           keys: {
             kdfProfile: 1,
             saltPw: toB64(setup.passwordSalt),
@@ -1271,6 +1271,13 @@ export class VaultEngine {
       serverRestore: undefined,
       localExportMark: undefined,
     };
+  }
+
+  /** SC-8: the platform a new account or a recovery is made on; the extension does neither. */
+  private accountPlatform(): 'web' | 'ios' | 'android' {
+    const platform = this.deps.platform;
+    if (platform === 'extension') throw new VaultError('internal');
+    return platform;
   }
 
   private requireSession(): Session {
@@ -2338,9 +2345,13 @@ export class VaultEngine {
           recoveryAuthKey: toB64(keys.recoveryAuthKey),
           device: { id: deviceId, platform: 'web' as const },
         };
+        // Reopening a restored server stays in the web app; recovery also runs on mobile (SC-8).
         const started = params.reopenCode
           ? await api.reopenRecoveryStart({ ...body, reopenCode: params.reopenCode })
-          : await api.recoveryStart(body);
+          : await api.recoveryStart({
+              ...body,
+              device: { id: deviceId, platform: this.accountPlatform() },
+            });
         const material = reopening
           ? await (async () => {
               const m = await api.reopenMaterial();

@@ -50,10 +50,13 @@ export class RecoveryController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<RecoveryStartResponse> {
-    const { token, absoluteExpiresAt, ...response } = await this.recovery.start(
+    const { token, absoluteExpiresAt, platform, ...response } = await this.recovery.start(
       body,
       this.client(req),
     );
+    // The web keeps the recovery session in its own HttpOnly cookie; a mobile app gets it as a
+    // bearer token, which the access guard accepts only for a mobile device's session (SC-8).
+    if (platform !== 'web') return { ...response, recoveryToken: token };
     this.sessions.setRecoveryCookie(res, token, absoluteExpiresAt);
     return response;
   }
@@ -96,13 +99,11 @@ export class RecoveryController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<SessionResponse> {
-    const { token, absoluteExpiresAt, ...response } = await this.recovery.complete(
-      session,
-      body,
-      this.client(req),
-    );
-    this.sessions.clearRecoveryCookie(res);
-    this.sessions.setCookie(res, token, absoluteExpiresAt);
-    return response;
+    const completed = await this.recovery.complete(session, body, this.client(req));
+    if (completed.cookie) {
+      this.sessions.clearRecoveryCookie(res);
+      this.sessions.setCookie(res, completed.cookie.token, completed.cookie.absoluteExpiresAt);
+    }
+    return completed.body;
   }
 }

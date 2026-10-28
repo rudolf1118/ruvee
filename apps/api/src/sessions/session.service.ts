@@ -196,18 +196,26 @@ export class SessionService {
     res.append('Set-Cookie', this.cookie('', 0, this.recoveryCookieName));
   }
 
-  /** A live recovery session; normal sessions are never accepted here, and the reverse. */
+  /**
+   * A live recovery session; normal sessions are never accepted here, and the reverse. The way it
+   * arrives must match the device (SC-8): a web device's recovery session only as its HttpOnly
+   * cookie, a mobile device's only as a bearer token. So a web recovery can never be driven with
+   * a header, and a mobile one never rides on a cookie.
+   */
   async authenticateRecovery(
     token: string | undefined,
     now = new Date(),
+    carrier: 'cookie' | 'bearer' = 'cookie',
   ): Promise<AuthenticatedSession> {
     if (token === undefined || !TOKEN_TEXT.test(token)) throw new ApiException('unauthenticated');
     const session = await this.prisma.session.findUnique({
       where: { secretHash: sha256(token) },
-      include: { device: { select: { status: true } } },
+      include: { device: { select: { status: true, platform: true } } },
     });
     if (session?.kind !== 'recovery' || session.revokedAt !== null)
       throw new ApiException('unauthenticated');
+    const web = session.device.platform === 'web';
+    if (web !== (carrier === 'cookie')) throw new ApiException('unauthenticated');
     if (session.device.status === 'revoked') throw new ApiException('device_revoked');
     if (session.absoluteExpiresAt <= now) throw new ApiException('session_expired');
     return {

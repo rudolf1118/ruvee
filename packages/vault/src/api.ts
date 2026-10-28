@@ -86,8 +86,15 @@ export interface Transport {
   authorization?(): Promise<string | undefined>;
   /** Refreshes an expired access token; true if the request should be retried once. */
   refresh?(): Promise<boolean>;
-  /** Receives the tokens a token platform's login returns. */
+  /** Receives the tokens a token platform's login, setup or recovery returns. */
   onTokens?(tokens: TokenPair): Promise<void>;
+  /**
+   * Mobile only (SC-8): the recovery session's bearer token, or null when the recovery ends. It
+   * is sent only to the recovery endpoints, never with the normal session's token.
+   */
+  onRecoveryToken?(token: string | null): Promise<void>;
+  /** The `Authorization` value for a recovery endpoint, if this client holds a recovery token. */
+  recoveryAuthorization?(): Promise<string | undefined>;
 }
 
 /** The web app: same origin, cookie session. */
@@ -106,7 +113,10 @@ async function request<S extends z.ZodType>(
   body?: unknown,
   retried = false,
 ): Promise<z.output<S>> {
-  const authorization = await transport.authorization?.();
+  const recovery = path.startsWith('/recovery/');
+  const authorization = recovery
+    ? await transport.recoveryAuthorization?.()
+    : await transport.authorization?.();
   let res: Response;
   try {
     res = await fetch(`${transport.baseUrl}${path}`, {
@@ -131,6 +141,7 @@ async function request<S extends z.ZodType>(
     // An expired access token: refresh once and repeat the request.
     if (
       authorization !== undefined &&
+      !recovery &&
       parsed.data.error === 'session_expired' &&
       !retried &&
       transport.refresh &&
@@ -172,8 +183,11 @@ export function createApi(t: Transport) {
   return {
     registerStart: (body: RegisterStartRequest) =>
       send('POST', '/auth/register/start', registerStartResponseSchema, body),
-    registerFinish: (body: RegisterFinishRequest) =>
-      send('POST', '/auth/register/finish', sessionResponseSchema, body),
+    registerFinish: async (body: RegisterFinishRequest) => {
+      const session = await send('POST', '/auth/register/finish', sessionResponseSchema, body);
+      if (session.tokens) await t.onTokens?.(session.tokens);
+      return session;
+    },
     loginStart: (body: LoginStartRequest) =>
       send('POST', '/auth/login/start', loginStartResponseSchema, body),
     loginFinish: async (body: LoginFinishRequest) => {
@@ -201,15 +215,28 @@ export function createApi(t: Transport) {
       send('GET', `/sync/changes?since=${String(since)}`, syncChangesResponseSchema),
     commit: (body: CommitRequest) => send('POST', '/sync/commits', commitResponseSchema, body),
     account: () => send('GET', '/account', accountResponseSchema),
-    recoveryStart: (body: RecoveryStartRequest) =>
-      send('POST', '/recovery/start', recoveryStartResponseSchema, body),
+    recoveryStart: async (body: RecoveryStartRequest) => {
+      // A mobile app's recovery session comes as a token; the engine never sees it.
+      const { recoveryToken, ...started } = await send(
+        'POST',
+        '/recovery/start',
+        recoveryStartResponseSchema,
+        body,
+      );
+      if (recoveryToken) await t.onRecoveryToken?.(recoveryToken);
+      return started;
+    },
     recoveryMaterial: () => send('GET', '/recovery/material', recoveryMaterialResponseSchema),
     recoveryPasswordStart: (registrationRequest: string) =>
       send('POST', '/recovery/password/start', registerStartResponseSchema, {
         registrationRequest,
       }),
-    recoveryComplete: (body: RecoveryCompleteRequest) =>
-      send('POST', '/recovery/complete', sessionResponseSchema, body),
+    recoveryComplete: async (body: RecoveryCompleteRequest) => {
+      const session = await send('POST', '/recovery/complete', sessionResponseSchema, body);
+      await t.onRecoveryToken?.(null);
+      if (session.tokens) await t.onTokens?.(session.tokens);
+      return session;
+    },
     // Reopening a restored installation (backup-restore.md §3.13). The code goes in the body.
     reopenLoginStart: (body: ReopenLoginStartRequest) =>
       send('POST', '/reopen/login/start', loginStartResponseSchema, body),
