@@ -55,20 +55,30 @@ cd apps/mobile/app && RUVEE_WASM_PROBE=1 npx react-native start --port 8081
 app bundle replaces libsodium.js with a module that throws. Start the app from the launcher or with
 `adb shell am start -n org.ruvee.mobile/.MainActivity`.
 
-To use the app by hand against a local server, serve the web export with its `/api` proxy on a
-loopback port, `adb reverse` that port, and enter `http://127.0.0.1:<port>` as the server address
-(development builds only).
+To try the app by hand, `apps/mobile/e2e/scripts/demo.ts` starts the E2E backend on
+`127.0.0.1:3172` (a throwaway database), creates a synthetic account with sample logins and notes
+in the real web app, and connects and pairs the emulator's installed app; Ctrl+C stops it and drops
+the database. The account's credentials go to a file (`RUVEE_DEMO_CREDENTIALS`, default
+`<tmpdir>/ruvee-mobile-demo.txt`), never to the console:
+
+```bash
+cd apps/mobile/e2e && RUVEE_E2E_ADMIN_DATABASE_URL=postgresql://ruvee_task:<synthetic>@127.0.0.1:56110/ruvee_task node scripts/demo.ts
+```
+
+The web app of the same server is at `http://127.0.0.1:3172` in a desktop browser. Plain HTTP is
+accepted only for loopback addresses and only in debug builds.
 
 ## 3. Checks
 
-| What                                                   | Command                                                                                                                      | Needs                               |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| Type-check the app (and the shared sources it bundles) | `cd apps/mobile/app && npx tsc --noEmit`                                                                                     | `npm ci`                            |
-| OPAQUE binding unit test                               | `cd apps/mobile/app/native/opaque && RUSTUP_HOME=… CARGO_HOME=… cargo test --release`                                        | Rust                                |
-| OPAQUE interop with @serenity-kit/opaque               | `cd apps/mobile/app/native/opaque && cargo build --release --example interop && cd ../.. && node scripts/opaque-interop.mjs` | Rust, `npm ci`                      |
-| Stage 1 compatibility runner, on device                | `cd apps/mobile/app && scripts/compat-run.sh emulator-5584 /tmp/compat.json`                                                 | Emulator, app, Metro with the probe |
-| End-to-end suite                                       | see §4                                                                                                                       | Everything above, Docker            |
-| Type-check the E2E harness                             | `cd apps/mobile/e2e && npx tsc -p tsconfig.json`                                                                             | `npm ci`                            |
+| What                                                   | Command                                                                                                                         | Needs                               |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Type-check the app (and the shared sources it bundles) | `cd apps/mobile/app && npx tsc --noEmit`                                                                                        | `npm ci`                            |
+| OPAQUE binding unit test                               | `cd apps/mobile/app/native/opaque && RUSTUP_HOME=… CARGO_HOME=… cargo test --release`                                           | Rust                                |
+| OPAQUE interop with @serenity-kit/opaque               | `cd apps/mobile/app/native/opaque && cargo build --release --example interop && cd ../.. && node scripts/opaque-interop.mjs`    | Rust, `npm ci`                      |
+| Stage 1 compatibility runner, on device                | `cd apps/mobile/app && scripts/compat-run.sh emulator-5584 /tmp/compat.json`                                                    | Emulator, app, Metro with the probe |
+| End-to-end suite                                       | see §4                                                                                                                          | Everything above, Docker            |
+| Type-check the E2E harness                             | `cd apps/mobile/e2e && npx tsc -p tsconfig.json`                                                                                | `npm ci`                            |
+| SC-8 API integration spec                              | `cd apps/api && DATABASE_URL=<admin url> npx vitest run --config vitest.integration.config.ts test/mobile-accounts.int-spec.ts` | Docker                              |
 
 ### Stage 1 compatibility runner
 
@@ -99,6 +109,35 @@ pnpm install --frozen-lockfile && pnpm turbo run build --filter=@ruvee/api --fil
 ```bash
 cd apps/mobile/e2e && npm ci && APPIUM_HOME=$PWD/../../../.mobile-toolchain/appium npx appium driver install uiautomator2@8.7.0
 ```
+
+Two suites, run one after the other:
+
+- `tests/mobile-vault.test.ts`: the web app as the other device (pairing, sync both ways, offline
+  across a restart, conflicts, background and process death, a password changed on the web,
+  revocation, the secret scan).
+- `tests/mobile-features.test.ts`: the phone alone (an account made on the phone with SC-8, items
+  with the generator, favorites, tags, trash and restore, biometric unlock, autofill into another
+  screen, recovery with the Recovery Kit on the phone, the secret scan).
+
+The biometric and autofill steps need a fingerprint enrolled on the task-owned AVD; without one
+they are skipped and reported as such. Once per AVD: set a screen-lock PIN, open fingerprint
+enrolment and touch the virtual sensor until it is done:
+
+```bash
+adb -s emulator-5584 shell locksettings set-pin 1111
+```
+
+```bash
+adb -s emulator-5584 shell am start -a android.settings.FINGERPRINT_ENROLL
+```
+
+```bash
+adb -s emulator-5584 emu finger touch 1
+```
+
+Autofill is tested against a debug-only login form (`AutofillTestActivity`, not in release
+builds); the suite turns Ruvee on as the autofill service with `settings put secure
+autofill_service` and turns it off again.
 
 With the emulator booted, the debug app installed and Metro running:
 

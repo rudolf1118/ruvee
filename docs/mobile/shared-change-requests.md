@@ -1,24 +1,28 @@
 # Shared-change requests from the mobile branch
 
-Branch `mobile/vault-app`, from base `e0a8586`. The mobile work owns `apps/mobile` and
+Branch `mobile/vault-app`, rebased onto `e99d62b` (`vault/web-vault`, 2026-10-28). The mobile work
+owns `apps/mobile` and
 `docs/mobile`. Everything below touches code or documents shared with the web app, the
 extension or the API, or concerns a security decision, so it is listed here for the owner and the
-security-review session to accept, change or reject. Only SC-1 and SC-6 are committed on this
+security-review session to accept, change or reject. SC-1, SC-6 and SC-8 are committed on this
 branch, each in its own commit; nothing else outside `apps/mobile` and `docs/mobile` was changed.
+Commit ids are after the 2026-10-28 history rewrite (docs/planning/history-rewrite.md).
 
 | Id   | What                                                                 | Status on this branch                                                               | Blocks without it                                          |
 | ---- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| SC-1 | `ios` and `android` as login and pairing platforms                   | **Committed** (`b3effd3`), approved by the owner as a minimal flagged change        | Every mobile login, pairing and sync                       |
+| SC-1 | `ios` and `android` as login and pairing platforms                   | **Committed** (`f66b293`), approved by the owner as a minimal flagged change        | Every mobile login, pairing and sync                       |
 | SC-2 | Export a primitives-injected builder from `@ruvee/crypto`            | Worked around in `apps/mobile` (Metro alias)                                        | Nothing now; the workaround reaches into package internals |
 | SC-3 | How a native client passes the CSRF `Origin` check                   | Worked around in `apps/mobile` (sends the server origin)                            | Login and refresh from the app                             |
 | SC-4 | `EngineDeps.store` as an interface, not the IndexedDB class          | Worked around in `apps/mobile` (type cast)                                          | Nothing at runtime                                         |
 | SC-5 | Corrections to the design documents (evidence from Stage 1)          | Proposed text only                                                                  | Nothing; the documents are wrong about mobile              |
-| SC-6 | Root `.prettierignore` entries for mobile lockfiles and build output | **Committed** (`f4c178a`)                                                           | Root `pnpm format:check` on a tree with a mobile build     |
+| SC-6 | Root `.prettierignore` entries for mobile lockfiles and build output | **Committed** (`bb3766d`)                                                           | Root `pnpm format:check` on a tree with a mobile build     |
 | SC-7 | D-05 resolution: a Ruvee-maintained native `opaque-ke` binding       | Implemented in `apps/mobile/app/native/opaque`, owner chose the option (2026-10-27) | Mobile authentication                                      |
+| SC-8 | Account setup and recovery on the mobile apps, with bearer tokens    | **Committed** (`1e0b5b5`), owner chose "change the API" (2026-10-28)                | Creating an account or recovering on a phone               |
+| SC-9 | An engine unlock from a stored unlock key (biometric unlock)         | Proposed; the app stores the master password behind a biometric key meanwhile       | Nothing; a stronger form of biometric unlock               |
 
 ## SC-1: `ios` and `android` log in and pair as token platforms (committed)
 
-**Change** (commit `b3effd3`, three lines and the regenerated OpenAPI file):
+**Change** (commit `f66b293`, three lines and the regenerated OpenAPI file):
 
 - `packages/contracts/src/auth.ts`: `platformSchema = z.enum(['web', 'extension', 'ios', 'android'])`.
 - `apps/api/src/auth/login-state.store.ts`: `PendingLogin.platform` takes the same four values.
@@ -86,9 +90,11 @@ The author recommends 1: it changes no server code and the reasoning above holds
 `EngineDeps.store` is typed as the IndexedDB `DeviceStore` class, which has private members, so no
 other implementation is assignable. The mobile store (`apps/mobile/app/src/storage/device-store.ts`,
 SQLite plus the Keystore) has the same public surface and is passed with a cast
-(`asDeviceStore()`). **Requested:** export an interface with the nine methods the engine calls
-(`device`, `putDevice`, `records`, `imports`, `importsCount`, `manifest`, `local`, `apply`, `wipe`)
-and type `EngineDeps.store` with it. Type-only; no runtime change.
+(`asDeviceStore()`). Since 2026-10-28 the mobile class `implements Pick<DeviceStore, keyof
+DeviceStore>`, so a method the web store gains (as `claim` did for F-2) fails the mobile type check
+instead of hiding behind the cast. **Requested:** export an interface with the methods the engine
+calls (`claim`, `device`, `putDevice`, `records`, `imports`, `importsCount`, `manifest`, `local`,
+`apply`, `wipe`) and type `EngineDeps.store` with it. Type-only; no runtime change.
 
 ## SC-5: design documents that are wrong about mobile (proposed text)
 
@@ -112,7 +118,7 @@ Evidence: `docs/mobile/native-compatibility.md` (runs on the Android emulator, 2
   0.19-0.36 s natively on the arm64 emulator. An emulator on an Apple-silicon host is not a phone;
   the reference devices are still unmeasured.
 
-## SC-6: root `.prettierignore` (committed, `f4c178a`)
+## SC-6: root `.prettierignore` (committed, `bb3766d`)
 
 Root `pnpm format:check` runs Prettier over the whole tree. The mobile npm lockfiles are written by
 npm in a layout Prettier rewrites, and the Android and Rust build outputs contain JSON. Added, as
@@ -120,7 +126,7 @@ for `tools/crypto-validation`: `apps/mobile/*/package-lock.json`,
 `apps/mobile/app/android/app/build`, `apps/mobile/app/android/build`,
 `apps/mobile/app/native/opaque/target`, `/.mobile-toolchain`.
 
-## SC-7: D-05, the native OPAQUE binding (implemented in `59bfb0f`, unreviewed)
+## SC-7: D-05, the native OPAQUE binding (implemented in `18b7431`, unreviewed)
 
 The owner chose option 2 of authentication.md §2.3 on 2026-10-27 after the Stage 1 evidence.
 `apps/mobile/app/native/opaque` is a Rust crate binding `opaque-ke` 4.0.1 (the version in
@@ -135,3 +141,47 @@ through JNI and a synchronous React Native module, so the engine's `OpaqueClient
 - **Needs independent review (D-19)** with the rest of mobile: the binding is Ruvee-maintained
   code (about 250 lines of Rust and Kotlin), not covered by any audit.
 - iOS needs the same crate built as an XCFramework with a Swift module; not done (no Xcode).
+
+## SC-8: account setup and recovery on the mobile apps (committed, `1e0b5b5`)
+
+**Why:** registration and recovery accepted only `platform: 'web'` because both used cookie
+sessions (`webPlatformSchema`). A phone could only join an existing account by pairing, and a
+forgotten master password could only be recovered in a browser. The owner chose to change the API
+(2026-10-28).
+
+**Change** (one commit, flagged `!`):
+
+- Contracts: `accountPlatformSchema = ['web', 'ios', 'android']` replaces `webPlatformSchema` for
+  `register/finish` and `recovery/start`; the extension still does neither. `recovery/start` may
+  return `recoveryToken` (mobile only). OpenAPI regenerated.
+- API: `register/finish` and `recovery/complete` create a token pair for a mobile device and a
+  cookie session for a web one, as `login/finish` already did. `recovery/start` returns a mobile
+  device's recovery session in the body and sets no cookie; for a device id the server already
+  knows, its stored platform decides.
+- Access guard and session service: recovery routes accept a bearer token, and
+  `authenticateRecovery` binds the carrier to the device's platform: a mobile device's recovery
+  session only as a bearer, a web device's only as its HttpOnly cookie. Such a bearer skips CSRF
+  like every authenticating bearer (F-6); a web recovery session presented as a bearer is refused.
+  The F-6 test "refuses a bearer token on recovery routes" still passes (it presents a normal
+  access token, which is not a recovery session); its title now says more than the rule does.
+- Engine: setup and recovery send the engine's platform (reopening a restored server stays web);
+  the transport gets `onRecoveryToken` and `recoveryAuthorization`, and sends the recovery token
+  only to `/recovery/*`. The engine itself never sees it.
+
+**Tests:** `apps/api/test/mobile-accounts.int-spec.ts` (Android registration with tokens and no
+cookie; the extension refused; Android recovery end to end with the bearer; the carrier binding
+both ways; completion's tokens work and end the recovery session), `packages/vault/src/api.test.ts`
+(token routing). Existing auth, recovery, tokens and F-6 integration specs pass.
+
+**For review:** this widens who can hold a recovery session to a bearer client. The carrier binding
+keeps a web recovery cookie from ever being replayed as a header, and the 15-minute lifetime, rate
+limits and mandatory kit rotation are unchanged.
+
+## SC-9: unlock from a stored key (proposed)
+
+Biometric unlock on the phone stores the master password behind a biometric-bound Keystore key
+(storage-policy.md §6), because the engine unlocks only from a password. **Requested:** an engine
+method that exports, once unlocked, an unlock key the platform can protect (for example the
+password-derived `AUK`, or `AK` wrapped under a fresh key), and an `unlockWithKey` that takes it
+back. Then a biometric match yields that key, not the password, and cannot be used to log in to the
+server. Needs a decision in the security design (D-11) before any code.

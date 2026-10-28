@@ -1,6 +1,7 @@
 # Stage 1: native compatibility evidence
 
-Date: 2026-10-27. Base commit `e0a8586` plus SC-1 (`b3effd3`). Synthetic inputs only.
+Measured 2026-10-27 on base `3b67a30` (`e0a8586` before the 2026-10-28 history rewrite) plus SC-1;
+rerun 2026-10-28 on base `e99d62b` with the branch at `3c968ef` (§2). Synthetic inputs only.
 **Everything below ran on an Android Emulator** (task-owned AVD `ruvee-task-mobile`: Android 16,
 API 36.1 Google APIs image, arm64-v8a, 4 cores, 3 GB, on an Apple-silicon Mac), debug build, Hermes.
 Nothing ran on a phone. iOS was not run: there is no Xcode on the development machine.
@@ -38,6 +39,9 @@ Reproduce: [testing.md](testing.md#stage-1-compatibility-runner).
 `apps/mobile/app/src/compat/checks.ts`, development builds only. The table is the first recorded
 full run (38 checks, 36 pass) plus the Keystore probe from the latest run, which has **37 of 39
 passing**. The two failures in both runs are conclusion 1 and its consequence, kept as evidence.
+The rerun on 2026-10-28 (base `e99d62b`, branch `3c968ef`) gave the same 37 of 39 with the same
+two failures; its timings are higher because the host was building and testing at the same time
+(native Argon2id 432 ms, pure-JS Argon2id about 4 minutes).
 
 | Result | Group                  | Check                                         | ms    | Detail                                                                                |
 | ------ | ---------------------- | --------------------------------------------- | ----- | ------------------------------------------------------------------------------------- |
