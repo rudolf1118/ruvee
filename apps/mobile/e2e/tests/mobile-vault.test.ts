@@ -196,6 +196,7 @@ test(
         step(
           'phone-to-web',
           async () => {
+            await phone.tap('vault-add');
             await phone.tap('add-login');
             await phone.type('edit-title', 'Phone Bank');
             await phone.type('edit-url', 'https://bank.example');
