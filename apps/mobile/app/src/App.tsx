@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Pressable, StatusBar, StyleSheet, Text, View } from 'react-native';
-import { color } from './ui/theme';
+import { Pressable, StatusBar, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { themed } from './ui/theme';
 import {
   FatalScreen,
   PairScreen,
@@ -14,6 +14,8 @@ import { useVaultApp } from './vault/useVaultApp';
 
 export default function App() {
   const app = useVaultApp();
+  const styles = useStyles();
+  const scheme = useColorScheme();
   const [compat, setCompat] = useState(false);
 
   if (__DEV__ && compat) {
@@ -32,7 +34,7 @@ export default function App() {
         return false;
       }}
     >
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} />
       {screen.name === 'boot' ? <View style={styles.root} /> : null}
       {screen.name === 'fatal' ? <FatalScreen message={screen.message} /> : null}
       {screen.name === 'server' ? <ServerScreen app={app} /> : null}
@@ -65,9 +67,11 @@ export default function App() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: color.canvas },
-  dev: { padding: 16, alignItems: 'center' },
-  devText: { color: color.inkMuted, fontSize: 13 },
-  cover: { ...StyleSheet.absoluteFill, backgroundColor: color.canvas },
-});
+const useStyles = themed((c) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: c.canvas },
+    dev: { padding: 16, alignItems: 'center' },
+    devText: { color: c.inkMuted, fontSize: 13 },
+    cover: { ...StyleSheet.absoluteFill, backgroundColor: c.canvas },
+  }),
+);

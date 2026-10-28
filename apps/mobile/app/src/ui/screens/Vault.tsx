@@ -4,7 +4,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { UiError, type VaultApp } from '../../vault/useVaultApp';
 import { Banner, Body, Button, Field, Heading, Screen } from '../kit';
 import { messageFor } from '../messages';
-import { color, radius } from '../theme';
+import { radius, themed, useColors } from '../theme';
 
 function errorText(e: unknown): string {
   return e instanceof UiError ? messageFor(e.code, e.retryAfterSeconds) : messageFor('internal');
@@ -99,6 +99,8 @@ function ListScreen({
   onOpen: (id: string) => void;
   onAdd: (type: ItemDraft['type']) => void;
 }) {
+  const s = useStyles();
+  const c = useColors();
   const [query, setQuery] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,7 +150,7 @@ function ListScreen({
         testID="vault-search"
         accessibilityLabel="Search"
         placeholder="Search"
-        placeholderTextColor={color.inkMuted}
+        placeholderTextColor={c.inkMuted}
         value={query}
         onChangeText={setQuery}
         style={s.search}
@@ -213,6 +215,7 @@ function ListScreen({
 }
 
 function Row({ item, onPress }: { item: ItemSummary; onPress: () => void }) {
+  const s = useStyles();
   return (
     <Pressable
       testID={`item-${item.title}`}
@@ -252,6 +255,7 @@ function ItemScreen({
   onBack: () => void;
   onEdit: (draft: ItemDraft) => void;
 }) {
+  const s = useStyles();
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [conflict, setConflict] = useState<ConflictView | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
@@ -394,6 +398,7 @@ function ItemScreen({
 }
 
 function Detail({ label, value, testID }: { label: string; value: string; testID: string }) {
+  const s = useStyles();
   return (
     <View style={s.detail}>
       <Text style={s.detailLabel}>{label}</Text>
@@ -529,52 +534,54 @@ function EditScreen({
   );
 }
 
-const s = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { color: color.brandText, fontSize: 16, fontWeight: '600' },
-  sync: { fontSize: 14 },
-  syncOk: { color: color.inkMuted },
-  syncWarn: { color: color.cautionStrong },
-  search: {
-    backgroundColor: color.surface,
-    borderColor: color.lineInput,
-    borderWidth: 1,
-    borderRadius: radius.control,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 16,
-    color: color.ink,
-  },
-  count: { color: color.inkMuted, fontSize: 13 },
-  list: { flex: 1 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: color.surface,
-    borderRadius: radius.row,
-    borderColor: color.line,
-    borderWidth: 1,
-    padding: 12,
-    marginBottom: 8,
-  },
-  rowPressed: { backgroundColor: color.subtle },
-  rowType: { width: 44, color: color.brandText, fontSize: 12, fontWeight: '700' },
-  rowBody: { flex: 1 },
-  rowTitle: { fontSize: 16, fontWeight: '600', color: color.ink },
-  rowSubtitle: { fontSize: 13, color: color.inkMuted },
-  flag: { fontSize: 12, color: color.cautionStrong, fontWeight: '600' },
-  actions: { flexDirection: 'row', gap: 10 },
-  action: { flex: 1 },
-  card: {
-    backgroundColor: color.surface,
-    borderRadius: radius.card,
-    borderColor: color.line,
-    borderWidth: 1,
-    padding: 14,
-    gap: 12,
-  },
-  detail: { gap: 4 },
-  detailLabel: { fontSize: 13, color: color.inkMuted, fontWeight: '600' },
-  detailValue: { fontSize: 16, color: color.ink },
-});
+const useStyles = themed((c) =>
+  StyleSheet.create({
+    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    link: { color: c.brandText, fontSize: 16, fontWeight: '600' },
+    sync: { fontSize: 14 },
+    syncOk: { color: c.inkMuted },
+    syncWarn: { color: c.cautionStrong },
+    search: {
+      backgroundColor: c.surface,
+      borderColor: c.lineInput,
+      borderWidth: 1,
+      borderRadius: radius.control,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      fontSize: 16,
+      color: c.ink,
+    },
+    count: { color: c.inkMuted, fontSize: 13 },
+    list: { flex: 1 },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      backgroundColor: c.surface,
+      borderRadius: radius.row,
+      borderColor: c.line,
+      borderWidth: 1,
+      padding: 12,
+      marginBottom: 8,
+    },
+    rowPressed: { backgroundColor: c.subtle },
+    rowType: { width: 44, color: c.brandText, fontSize: 12, fontWeight: '700' },
+    rowBody: { flex: 1 },
+    rowTitle: { fontSize: 16, fontWeight: '600', color: c.ink },
+    rowSubtitle: { fontSize: 13, color: c.inkMuted },
+    flag: { fontSize: 12, color: c.cautionStrong, fontWeight: '600' },
+    actions: { flexDirection: 'row', gap: 10 },
+    action: { flex: 1 },
+    card: {
+      backgroundColor: c.surface,
+      borderRadius: radius.card,
+      borderColor: c.line,
+      borderWidth: 1,
+      padding: 14,
+      gap: 12,
+    },
+    detail: { gap: 4 },
+    detailLabel: { fontSize: 13, color: c.inkMuted, fontWeight: '600' },
+    detailValue: { fontSize: 16, color: c.ink },
+  }),
+);
