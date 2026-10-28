@@ -6,6 +6,9 @@
 //
 // Synthetic data only. The account's credentials go to the file in RUVEE_DEMO_CREDENTIALS
 // (default: <tmpdir>/ruvee-mobile-demo.txt), never to the console.
+//
+// RUVEE_DEMO_EMPTY=1: no account at all; the file holds the setup token instead, to create the
+// account on the phone ("Create an account" on the log-in screen).
 
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,6 +58,24 @@ process.on('SIGTERM', () => void stop());
 
 try {
   console.log(`backend up at ${stack.origin}`);
+  if (process.env.RUVEE_DEMO_EMPTY === '1') {
+    clearAppData(SERIAL);
+    reverse(SERIAL, WEB_PORT, WEB_PORT);
+    reverse(SERIAL, 8081, 8081);
+    writeFileSync(
+      CREDENTIALS,
+      [
+        'Ruvee mobile demo, empty server (synthetic, throwaway)',
+        `Server:      ${stack.origin}`,
+        `Setup token: ${stack.bootstrapToken}`,
+        '',
+      ].join('\n'),
+      { mode: 0o600 },
+    );
+    console.log(`empty server; setup token in ${CREDENTIALS}`);
+    console.log('Ctrl+C stops the demo and drops its database');
+    await new Promise(() => undefined);
+  }
   const web = await WebDevice.open(stack.origin);
   const recoveryKey = await web.createAccount({
     bootstrapToken: stack.bootstrapToken,

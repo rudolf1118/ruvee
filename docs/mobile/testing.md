@@ -65,7 +65,9 @@ the database. The account's credentials go to a file (`RUVEE_DEMO_CREDENTIALS`, 
 cd apps/mobile/e2e && RUVEE_E2E_ADMIN_DATABASE_URL=postgresql://ruvee_task:<synthetic>@127.0.0.1:56110/ruvee_task node scripts/demo.ts
 ```
 
-The web app of the same server is at `http://127.0.0.1:3172` in a desktop browser. Plain HTTP is
+With `RUVEE_DEMO_EMPTY=1` it creates no account: the file holds the setup token, to create the
+account on the phone ("Create an account" on the log-in screen). The web app of the same server is
+at `http://127.0.0.1:3172` in a desktop browser. Plain HTTP is
 accepted only for loopback addresses and only in debug builds.
 
 ## 3. Checks
