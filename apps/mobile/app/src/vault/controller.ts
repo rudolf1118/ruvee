@@ -37,6 +37,7 @@ import { startVault, VaultCallError, type VaultRuntime } from './runtime';
 export type Screen =
   | { readonly name: 'boot' }
   | { readonly name: 'fatal'; readonly message: string }
+  | { readonly name: 'welcome' }
   | { readonly name: 'server' }
   | { readonly name: 'signin' }
   | { readonly name: 'create' }
@@ -126,6 +127,8 @@ class VaultController {
   private lastTouch = Date.now();
   private holdUntil = 0;
   private started = false;
+  /** Where the server screen leads once the address is set: chosen on the welcome screen. */
+  private next: 'signin' | 'create' = 'signin';
   private syncTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly subscribe = (listener: () => void) => {
@@ -232,12 +235,13 @@ class VaultController {
 
   private async route() {
     const r = this.runtime;
+    // A phone with no account starts on the welcome screen, every launch until it has one.
     if (!r) {
-      this.set({ screen: { name: 'server' } });
+      this.set({ screen: { name: 'welcome' } });
       return;
     }
     const phase = await r.call('phase');
-    if (phase.phase === 'new') this.set({ screen: { name: 'signin' }, username: '' });
+    if (phase.phase === 'new') this.set({ screen: { name: 'welcome' }, username: '' });
     else if (phase.phase === 'pending')
       this.set({ screen: { name: 'pair', username: phase.username }, username: phase.username });
     else
@@ -315,10 +319,28 @@ class VaultController {
     this.holdUntil = Date.now() + EXTERNAL_HOLD_MS;
   }
 
+  /** "Log in" on the welcome screen: the server address first if none is set yet. */
+  welcomeLogIn() {
+    this.next = 'signin';
+    this.set({ screen: { name: this.runtime ? 'signin' : 'server' } });
+  }
+
+  /** "Create an account" on the welcome screen, through the server address the same way. */
+  welcomeCreate() {
+    this.next = 'create';
+    this.set({ screen: { name: this.runtime ? 'create' : 'server' } });
+  }
+
+  showWelcome() {
+    this.set({ screen: { name: 'welcome' } });
+  }
+
   async setServer(origin: string) {
     await this.store?.putSetting(SERVER_SETTING, origin);
     await this.connect(origin);
-    await this.route();
+    const phase = await this.call('phase');
+    if (phase.phase === 'new') this.set({ screen: { name: this.next }, username: '' });
+    else await this.route();
   }
 
   async changeServer() {

@@ -1,0 +1,43 @@
+/* Ruvee's own tokens: ruvee-mobile apps/mobile/app/src/ui/theme.ts (light and dark); rows from VaultList.tsx and kit.tsx */
+.rv-root { --brand:#6d4aff; --brand-text:#4a2bd6; --brand-soft:#eee9ff; --brand-tint:#f1edff; --brand-wash:#f6f3ff; --brand-line:#c6b8ff; --on-brand:#ffffff;
+  --canvas:#f8f7f4; --surface:#ffffff; --ink:#20212b; --ink-secondary:#3a3b47; --ink-muted:#5e6070; --ink-faint:#8a8c99; --line:#e6e3dc; --line-soft:#eeebe5;
+  --avatar:#f4f1eb; --avatar-line:#e6e2da; --success:#1f7a4d; --cover:#6d4aff; --row-shadow:rgba(32,33,43,.06) }
+.rv-root.dark { --brand:#7357ff; --brand-text:#b3a1ff; --brand-soft:#2b2452; --brand-tint:#251f45; --brand-wash:#1f1b38; --brand-line:#4a3d8f; --on-brand:#ffffff;
+  --canvas:#16151c; --surface:#1e1d26; --ink:#eceaf2; --ink-secondary:#cfcdd8; --ink-muted:#9b99a8; --ink-faint:#74727f; --line:#2f2e39; --line-soft:#292833;
+  --avatar:#2a2934; --avatar-line:#3b3a46; --success:#5fd39a; --cover:#5b3fe6; --row-shadow:rgba(0,0,0,.35) }
+
+.rv-root { position:absolute; inset:0; overflow:hidden; background:var(--canvas) }
+.rv-screen { position:absolute; left:0; top:0; width:430px; transform-origin:0 0; color:var(--ink); font-family:"HankenGrotesk-Regular", system-ui, sans-serif }
+.rv-status { position:absolute; left:0; right:0; top:0; height:44px }
+.rv-time { position:absolute; left:30px; top:14px; font-family:"HankenGrotesk-SemiBold"; font-size:15px; line-height:20px }
+.rv-sicons { position:absolute; right:26px; top:17px; width:66px; height:13px }
+.rv-brand { position:absolute; left:0; right:0; top:52px; display:flex; justify-content:center; align-items:center; gap:8px; height:30px }
+.rv-brand svg { width:26px; height:26px }
+.rv-word { margin:0; font-family:"HankenGrotesk-Bold"; font-size:20px; line-height:26px; letter-spacing:-.4px }
+.rv-head { position:absolute; left:24px; right:24px; top:110px; display:flex; flex-direction:column }
+.rv-eyebrow { margin:0; font-family:"HankenGrotesk-Bold"; font-size:12px; line-height:16px; letter-spacing:.8px; text-transform:uppercase; color:var(--brand-text) }
+.rv-title { margin:10px 0 0; font-family:"HankenGrotesk-ExtraBold"; font-size:42px; line-height:46px; letter-spacing:-1px }
+.rv-title .w { display:inline-block; white-space:pre }
+.rv-sub { margin:12px 0 0; font-size:16px; line-height:23px; color:var(--ink-muted) }
+.rv-list { position:absolute; left:20px; right:20px; top:318px; border:1px solid var(--line); border-radius:18px; background:var(--surface); overflow:hidden; box-shadow:0 10px 30px -12px var(--row-shadow) }
+.rv-row { position:relative; display:flex; align-items:center; gap:12px; height:64px; box-sizing:border-box; padding:0 16px; border-bottom:1px solid var(--line) }
+.rv-av { flex:none; width:40px; height:40px; box-sizing:border-box; border-radius:12px; background:var(--avatar); border:1px solid var(--avatar-line); display:flex; align-items:center; justify-content:center;
+  font-family:"HankenGrotesk-SemiBold"; font-size:17px; line-height:22px; color:var(--ink-secondary) }
+.rv-txt { flex:1; min-width:0 }
+.rv-name { margin:0; font-family:"HankenGrotesk-SemiBold"; font-size:16px; line-height:22px; white-space:nowrap }
+.rv-user { margin:0; font-size:14px; line-height:20px; color:var(--ink-muted); white-space:nowrap }
+.rv-secret { position:relative; flex:none; width:128px; height:22px }
+.rv-dots { position:absolute; right:24px; top:7px; display:flex; gap:4px }
+.rv-dots i { width:7px; height:7px; border-radius:50%; background:var(--ink-faint) }
+.rv-hex { position:absolute; right:24px; top:1px; font-family:"JetBrainsMono-Regular"; font-size:13px; line-height:20px; color:var(--brand-text); white-space:pre }
+.rv-lock { position:absolute; right:0; top:3px; width:16px; height:16px }
+.rv-foot { display:flex; align-items:center; gap:8px; height:46px; padding:0 16px; background:var(--brand-wash) }
+.rv-foot b { font-family:"HankenGrotesk-SemiBold"; font-weight:400; font-size:14px; line-height:20px; color:var(--brand-text) }
+.rv-host { margin-left:auto; font-family:"JetBrainsMono-Regular"; font-size:12px; line-height:16px; color:var(--ink-muted) }
+.rv-scan { position:absolute; left:0; right:0; top:0; height:36px; background:linear-gradient(to bottom, transparent, color-mix(in srgb, var(--brand) 14%, transparent)); border-bottom:2px solid var(--brand) }
+.rv-cta { position:absolute; left:24px; right:24px; bottom:30px; display:flex; flex-direction:column; align-items:stretch }
+.rv-btn { height:56px; border-radius:16px; display:flex; align-items:center; justify-content:center; background:var(--brand); color:var(--on-brand);
+  font-family:"HankenGrotesk-SemiBold"; font-size:16px; line-height:22px; box-shadow:0 4px 10px color-mix(in srgb, var(--brand) 35%, transparent) }
+.rv-link { margin:16px 0 0; text-align:center; font-size:15px; line-height:20px; color:var(--ink-muted) }
+.rv-link b { font-family:"HankenGrotesk-SemiBold"; font-weight:400; color:var(--brand-text) }
+.rv-cover { position:absolute; left:0; top:0; overflow:visible }

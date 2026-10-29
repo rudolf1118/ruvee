@@ -3,8 +3,8 @@ import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-nat
 import { parseServerOrigin } from '../../platform/server-url';
 import { UiError, type LockReason, type VaultApp } from '../../vault/useVaultApp';
 import { errorText } from '../format';
-import { GlobeIcon, LockIcon, LogoMark, PhoneIcon, ShieldIcon } from '../icons';
-import { Banner, Button, Card, Field, HStack, Link, Screen, Stack, T } from '../kit';
+import { GlobeIcon, LockIcon, LogoMark, PhoneIcon } from '../icons';
+import { Banner, Button, Card, Field, HStack, Link, Screen, Stack, T, TopBar } from '../kit';
 import { messageFor } from '../messages';
 import { radius, space, themed, useColors } from '../theme';
 
@@ -47,6 +47,7 @@ function Feature({ icon, text }: { icon: (color: string) => React.ReactNode; tex
 }
 
 export function ServerScreen({ app }: { app: VaultApp }) {
+  const s = useStyles();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,11 +69,23 @@ export function ServerScreen({ app }: { app: VaultApp }) {
     });
   };
   return (
-    <Screen>
-      <Hero
-        title="Your passwords, on your server."
-        body="Ruvee is end-to-end encrypted and self-hosted. Connect to the server you already use in your browser."
-      />
+    <Screen
+      header={
+        <TopBar
+          onBack={() => app.actions.showWelcome()}
+          backTestID="server-back"
+          backLabel="Back"
+        />
+      }
+    >
+      <View style={s.serverHead}>
+        <T v="title" header>
+          Your Ruvee server
+        </T>
+        <T v="body" ink="muted">
+          Enter the address of the server you use in your browser. This phone talks only to it.
+        </T>
+      </View>
       <Card>
         <Field
           label="Server address"
@@ -92,16 +105,10 @@ export function ServerScreen({ app }: { app: VaultApp }) {
         ) : null}
         <Button title="Continue" testID="server-continue" busy={busy} onPress={submit} size="lg" />
       </Card>
-      <Stack gap={space.md}>
-        <Feature
-          icon={(c) => <ShieldIcon color={c} size={20} />}
-          text="Your vault is encrypted on this phone. The server only ever sees ciphertext."
-        />
-        <Feature
-          icon={(c) => <PhoneIcon color={c} size={20} />}
-          text="Add this phone from a device you already use. No password is sent to the server."
-        />
-      </Stack>
+      <Feature
+        icon={(c) => <PhoneIcon color={c} size={20} />}
+        text="Add this phone from a device you already use. No password is sent to the server."
+      />
       <Banner tone="caution">
         Development build. Use synthetic data only; never store real passwords.
       </Banner>
@@ -540,6 +547,7 @@ export function FatalScreen({ message }: { message: string }) {
 const useStyles = themed((c) =>
   StyleSheet.create({
     fill: { flex: 1 },
+    serverHead: { gap: space.sm, paddingTop: space.md, paddingBottom: space.xs },
     hero: { gap: space.md, paddingTop: space.xxl, paddingBottom: space.sm },
     wordmark: { letterSpacing: -0.5 },
     featureIcon: {

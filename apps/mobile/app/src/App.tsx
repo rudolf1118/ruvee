@@ -35,6 +35,7 @@ import {
 import { SettingsScreen } from './ui/screens/Settings';
 import { CreateAccountScreen, RecoverScreen } from './ui/screens/Setup';
 import { VaultListScreen } from './ui/screens/VaultList';
+import { WelcomeScreen } from './ui/screens/Welcome';
 import { space, themed, type, useColors, useScheme } from './ui/theme';
 import { useVaultApp, type VaultApp } from './vault/useVaultApp';
 
@@ -61,6 +62,16 @@ function Root() {
   }
 
   const screen = app.screen;
+  const devLink = __DEV__ ? (
+    <Pressable
+      testID="open-compat"
+      onPress={() => setCompat(true)}
+      accessibilityRole="button"
+      style={styles.dev}
+    >
+      <Text style={styles.devText}>Native compatibility checks (development)</Text>
+    </Pressable>
+  ) : null;
   return (
     // Any touch counts as activity for the idle lock; it never claims the responder.
     <View
@@ -73,6 +84,13 @@ function Root() {
       <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} />
       {screen.name === 'boot' ? <Splash /> : null}
       {screen.name === 'fatal' ? <FatalScreen message={screen.message} /> : null}
+      {screen.name === 'welcome' ? (
+        <WelcomeScreen
+          onLogIn={() => app.actions.welcomeLogIn()}
+          onCreate={() => app.actions.welcomeCreate()}
+          {...(devLink ? { footer: <View style={styles.devOver}>{devLink}</View> } : {})}
+        />
+      ) : null}
       {screen.name === 'server' ? <ServerScreen app={app} /> : null}
       {screen.name === 'signin' ? <SignInScreen app={app} /> : null}
       {screen.name === 'create' ? <CreateAccountScreen app={app} /> : null}
@@ -90,16 +108,7 @@ function Root() {
       ) : null}
       {screen.name === 'vault' ? <Main app={app} /> : null}
       {screen.name === 'revoked' ? <RevokedScreen app={app} /> : null}
-      {__DEV__ && (screen.name === 'server' || screen.name === 'signin') ? (
-        <Pressable
-          testID="open-compat"
-          onPress={() => setCompat(true)}
-          accessibilityRole="button"
-          style={styles.dev}
-        >
-          <Text style={styles.devText}>Native compatibility checks (development)</Text>
-        </Pressable>
-      ) : null}
+      {screen.name === 'server' || screen.name === 'signin' ? devLink : null}
       {/* While the app is not in front (the app switcher, a system dialog), cover the vault. */}
       {app.covered && screen.name === 'vault' ? (
         <View testID="privacy-cover" style={styles.cover}>
@@ -200,6 +209,7 @@ const useStyles = themed((c) =>
       alignItems: 'center',
       backgroundColor: c.canvas,
     },
+    devOver: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     devText: { ...type.caption, color: c.inkMuted },
     cover: {
       ...StyleSheet.absoluteFill,

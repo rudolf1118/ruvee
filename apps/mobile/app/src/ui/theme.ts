@@ -12,6 +12,8 @@ const light = {
   brandWash: '#f6f3ff',
   brandLine: '#c6b8ff',
   onBrand: '#ffffff',
+  /** The welcome film's full-screen violet. */
+  cover: '#6d4aff',
   canvas: '#f8f7f4',
   surface: '#ffffff',
   raised: '#ffffff',
@@ -56,6 +58,7 @@ const dark: Palette = {
   brandWash: '#1f1b38',
   brandLine: '#4a3d8f',
   onBrand: '#ffffff',
+  cover: '#5b3fe6',
   canvas: '#16151c',
   surface: '#1e1d26',
   raised: '#24232d',
