@@ -83,8 +83,8 @@ with Metro. **Nothing was run on a phone, and nothing on iOS.**
 | Stage 1 compatibility runner (`scripts/compat-run.sh`)                                       | Emulator                       | **37/39 pass**; the 2 failures are the expected evidence (no WebAssembly, so @serenity-kit/opaque cannot load). Native Argon2id 0.4 s on a loaded host |
 | Keystore probe in the runner                                                                 | Emulator                       | Round trip and removal pass; Android reports **`secure_software`** (not hardware)                                                                      |
 | OPAQUE interop with @serenity-kit/opaque 1.1.0 (`scripts/opaque-interop.mjs`)                | Host                           | **13/13** (binding source unchanged since its unit test passed)                                                                                        |
-| E2E `tests/mobile-vault.test.ts` (12 steps, the web as the other device)                     | Emulator + real API + Chromium | **12/12** on the redesigned app                                                                                                                        |
-| E2E `tests/mobile-features.test.ts` (6 steps)                                                | Emulator + real API            | **6/6**: setup on the phone, items, biometric unlock, autofill, recovery on the phone, secret scan                                                     |
+| E2E `tests/mobile-vault.test.ts` (12 steps, the web as the other device)                     | Emulator + real API + Chromium | **12/12** on the redesigned app; again 12/12 on 2026-10-29 with the welcome film as the first screen                                                   |
+| E2E `tests/mobile-features.test.ts` (6 steps)                                                | Emulator + real API            | **6/6**: setup on the phone, items, biometric unlock, autofill, recovery on the phone, secret scan; again 6/6 on 2026-10-29 from the welcome screen    |
 | App type-check (`npx tsc --noEmit`, with the shared sources it bundles); E2E type-check      | Host                           | Pass                                                                                                                                                   |
 | Shared packages: contracts tests (42), API unit tests (102), vault tests (114, 1 skipped)    | Host                           | Pass                                                                                                                                                   |
 | API integration: auth, recovery, tokens, F-6 and the new SC-8 spec (98 tests)                | Host + PostgreSQL 18           | Pass                                                                                                                                                   |
@@ -117,7 +117,10 @@ Found and fixed during these runs: React Native's debug builds log a root's laun
 would have put the values to save from autofill into logcat (they are now read on request); the
 compatibility runner's one-line summary outgrew logcat's line limit (one line per check now);
 UiAutomator waits for an idle screen, which the pairing screen's looping pulse never gave (the
-tests set a short idle timeout; the pulse stops under "reduce motion").
+tests set a short idle timeout; the pulse stops under "reduce motion"). With the welcome film: its ciphertext
+re-keying, as plain text, kept UiAutomator from ever seeing the screen idle (it is SVG text now);
+and a closed sheet was unmounted only by its animation's end callback, which did not always
+arrive, leaving an invisible window over the screen (a timer unmounts it now).
 
 Not covered by any test: idle lock, logout, devices and sessions, adding a device from the phone,
 activity, master password change and Recovery Kit rotation on the phone, Secret Key rotation,

@@ -437,7 +437,9 @@ test(
                 'the device record survived revocation',
               );
             }
+            // A phone with no account starts on the welcome screen; its server is still known.
             await phone.restart();
+            await phone.tap('welcome-login', 60_000);
             await phone.waitFor('signin-username', 60_000);
           },
           st,

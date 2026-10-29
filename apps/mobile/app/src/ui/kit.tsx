@@ -1050,9 +1050,13 @@ export function Sheet({
       duration: visible ? 260 : 180,
       easing: visible ? Easing.out(Easing.cubic) : Easing.in(Easing.cubic),
       useNativeDriver: true,
-    }).start(({ finished }) => {
-      if (finished && !visible) setMounted(false);
-    });
+    }).start();
+    if (visible) return;
+    // Unmounted by a timer, not by the animation's end callback, which may never arrive (with
+    // system animations off, or when interrupted): a closed sheet must never stay mounted as an
+    // invisible window over the screen, catching every touch.
+    const timer = setTimeout(() => setMounted(false), 220);
+    return () => clearTimeout(timer);
   }, [visible, progress]);
 
   if (!mounted) return null;

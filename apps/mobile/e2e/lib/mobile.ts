@@ -125,6 +125,8 @@ export class Phone {
     } catch {
       return;
     }
+    // The sheet slides up for 260 ms: tap it where it stops, not where it is passing.
+    await this.driver.pause(600);
     await decline.click();
     await decline.waitForDisplayed({ timeout: 10_000, reverse: true });
   }
