@@ -133,9 +133,10 @@ test('the full app on the phone, against the real API', { timeout: 1_800_000 }, 
     step(
       'setup',
       async () => {
+        // The welcome screen's "Create an account" goes through the server address.
+        await phone.tap('welcome-create', 60_000);
         await phone.type('server-url', stack.origin);
         await phone.tap('server-continue');
-        await phone.tap('signin-create', 60_000);
         await phone.type('create-token', stack.bootstrapToken);
         await phone.type('create-username', USERNAME);
         await phone.type('create-password', MASTER);

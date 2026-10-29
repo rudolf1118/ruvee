@@ -134,6 +134,7 @@ test(
         step(
           'phone-login',
           async () => {
+            await phone.tap('welcome-login', 60_000);
             await phone.type('server-url', 'http://10.0.2.2:1'); // plain HTTP elsewhere than loopback
             await phone.tap('server-continue');
             await phone.waitFor('server-error');

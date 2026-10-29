@@ -98,6 +98,7 @@ try {
     serial: SERIAL,
     artifacts: join(tmpdir(), 'ruvee-mobile-demo'),
   });
+  await phone.tap('welcome-login', 60_000);
   await phone.type('server-url', stack.origin);
   await phone.tap('server-continue');
   await phone.type('signin-username', USERNAME);

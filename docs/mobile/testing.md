@@ -137,6 +137,12 @@ adb -s emulator-5584 shell am start -a android.settings.FINGERPRINT_ENROLL
 adb -s emulator-5584 emu finger touch 1
 ```
 
+Both suites start from the welcome screen ("Log in" or "Create an account"). Appium's
+`disableWindowAnimation` sets Android's animation scales to 0, which the app reads as "reduce
+motion": the welcome film is skipped and its settled frame is shown. An interrupted session can
+leave the scales at 0; `adb shell settings put global animator_duration_scale 1.0` (and the window
+and transition scales) restores them.
+
 Autofill is tested against a debug-only login form (`AutofillTestActivity`, not in release
 builds); the suite turns Ruvee on as the autofill service with `settings put secure
 autofill_service` and turns it off again.
