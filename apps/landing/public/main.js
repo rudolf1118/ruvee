@@ -1,4 +1,4 @@
-// Ruvee landing: reveals, encryption demo, server-view toggle, waitlist form. No dependencies.
+// Ruvee landing: hero entrance, encryption demo, server-view toggle, waitlist form. No dependencies.
 (() => {
   'use strict';
   document.documentElement.classList.remove('no-js');
@@ -14,7 +14,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Scramble an element's text from its current value to `target`, character by character.
-  function scramble(el, target, { duration = 700, set = B64 } = {}) {
+  function scramble(el, target, { duration = 600, set = B64 } = {}) {
     const from = el.textContent;
     const len = Math.max(from.length, target.length);
     if (reduced) {
@@ -40,41 +40,28 @@
     });
   }
 
-  /* ---------- Nav background on scroll ---------- */
+  /* ---------- Nav: solid paper once the page scrolls ---------- */
   const nav = document.querySelector('[data-nav]');
-  const onScroll = () => nav.classList.toggle('is-scrolled', window.scrollY > 12);
+  const onScroll = () => nav.classList.toggle('is-scrolled', window.scrollY > 8);
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
 
-  /* ---------- Reveal on scroll, staggered within groups ---------- */
-  document.querySelectorAll('.reveal-group').forEach((g) => {
-    g.querySelectorAll(':scope > .reveal').forEach((el, i) => el.style.setProperty('--i', i));
-  });
-  document.querySelectorAll('.hero__copy > .reveal').forEach((el, i) => el.style.setProperty('--i', i));
+  // The small-screen menu closes when a link is chosen.
+  const menu = document.querySelector('[data-menu]');
+  menu?.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => (menu.open = false)));
 
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        e.target.classList.add('is-in');
-        io.unobserve(e.target);
-      }
-    },
-    { rootMargin: '0px 0px -10% 0px', threshold: 0.12 },
-  );
-  // The hero plays on load; everything below it waits for the scroll.
+  /* ---------- The one entrance: the hero fades in on load ---------- */
   const heroReveals = document.querySelectorAll('.hero .reveal');
-  setTimeout(() => heroReveals.forEach((el) => el.classList.add('is-in')), 60);
-  document.querySelectorAll('.reveal, .road').forEach((el) => {
-    if (!el.closest('.hero')) io.observe(el);
-  });
+  heroReveals.forEach((el, i) => el.style.setProperty('--i', i));
+  setTimeout(() => heroReveals.forEach((el) => el.classList.add('is-in')), 30);
 
-  /* ---------- Hero encryption demo ---------- */
+  /* ---------- Hero encryption demo: each item leaves as ciphertext, once ---------- */
   const rows = [...document.querySelectorAll('[data-flow-row]')];
   const status = document.querySelector('[data-flow-status]');
   const packet = document.querySelector('[data-packet]');
   const log = document.querySelector('[data-log]');
-  const MAX_LINES = 7;
+  const replay = document.querySelector('[data-flow-replay]');
+  const MAX_LINES = 8;
 
   function addLog(html) {
     const line = document.createElement('span');
@@ -84,75 +71,66 @@
     while (log.children.length > MAX_LINES) log.firstChild.remove();
   }
   const ts = () => new Date().toISOString().slice(11, 19);
-
-  addLog(`<span class="k">ruvee-api</span> listening on :4000`);
-  addLog(`${ts()} <span class="k">GET</span>  /health/ready <span class="ok">200</span>`);
+  const logStored = () => {
+    addLog(`${ts()} <span class="k">PUT</span>  /api/sync/${rand(HEX, 8)} <span class="ok">201</span>`);
+    addLog(`  body: ${rand(B64, 26)}…`);
+    addLog(`  stored · readable: <span class="no">no</span>`);
+  };
 
   let heroVisible = true;
-  new IntersectionObserver(([e]) => (heroVisible = e.isIntersecting)).observe(
-    document.querySelector('.flow'),
-  );
+  const flowEl = document.querySelector('.flow');
+  if (flowEl) {
+    new IntersectionObserver(([e]) => (heroVisible = e.isIntersecting)).observe(flowEl);
+  }
+  const waitVisible = async () => {
+    while (!heroVisible || document.hidden) await sleep(400);
+  };
 
-  async function flowLoop() {
-    let i = 0;
-    for (;;) {
-      if (!heroVisible || document.hidden) {
-        await sleep(600);
-        continue;
-      }
-      const row = rows[i % rows.length];
+  async function playFlow() {
+    replay.hidden = true;
+    for (const row of rows) {
+      await waitVisible();
       const code = row.querySelector('code');
       const plain = code.dataset.plain;
       const cipher = rand(B64, plain.length);
 
       row.classList.add('is-active');
-      status.textContent = 'Encrypting on device…';
-      await sleep(350);
-      await scramble(code, cipher, { duration: 650 });
-      status.textContent = 'Sealed. Sending ciphertext…';
+      status.textContent = 'Encrypting on your device';
+      await sleep(300);
+      await scramble(code, cipher);
+      status.textContent = 'Sending ciphertext to your server';
 
+      packet.textContent = cipher.slice(0, 8);
       packet.classList.remove('is-go');
       void packet.offsetWidth;
       packet.classList.add('is-go');
-      await sleep(820);
+      await sleep(760);
 
-      const id = rand(HEX, 8);
-      addLog(`${ts()} <span class="k">PUT</span>  /api/sync/${id} <span class="ok">201</span>`);
-      await sleep(260);
-      addLog(`  body: ${rand(B64, 26)}…`);
-      await sleep(260);
-      addLog(`  <span class="ok">stored</span> · readable: <span class="k">no</span>`);
-
-      await sleep(500);
-      status.textContent = 'Only your devices can decrypt it.';
-      await scramble(code, plain, { duration: 600 });
+      logStored();
+      await sleep(600);
+      status.textContent = 'Only your devices can decrypt it';
+      await scramble(code, plain, { duration: 500 });
       row.classList.remove('is-active');
-      await sleep(900);
-      i++;
+      await sleep(500);
     }
+    replay.hidden = false;
   }
+
   if (rows.length && log) {
+    addLog(`<span class="k">ruvee-api</span> listening on :4000`);
+    addLog(`${ts()} <span class="k">GET</span>  /health/ready <span class="ok">200</span>`);
     if (reduced) {
-      addLog(`${ts()} <span class="k">PUT</span>  /api/sync/${rand(HEX, 8)} <span class="ok">201</span>`);
-      addLog(`  body: ${rand(B64, 26)}…`);
-      addLog(`  <span class="ok">stored</span> · readable: <span class="k">no</span>`);
-      status.textContent = 'Only your devices can decrypt it.';
+      logStored();
+      status.textContent = 'Only your devices can decrypt it';
     } else {
-      setTimeout(flowLoop, 900);
+      setTimeout(playFlow, 900);
+      replay.addEventListener('click', playFlow);
     }
   }
 
-  /* ---------- Cipher strip in the zero-knowledge tile ---------- */
+  /* ---------- Ciphertext band in the zero-knowledge feature ---------- */
   const strip = document.querySelector('[data-cipher-strip]');
-  if (strip) {
-    strip.textContent = rand(B64, 120);
-    if (!reduced) {
-      setInterval(() => {
-        if (document.hidden) return;
-        strip.textContent = strip.textContent.slice(1) + rand(B64, 1);
-      }, 90);
-    }
-  }
+  if (strip) strip.textContent = rand(B64, 160);
 
   /* ---------- "What the server sees" toggle ---------- */
   const sv = document.querySelector('.sv');
@@ -177,11 +155,11 @@
     });
     svCaption.textContent = server
       ? 'Random-looking bytes. Without your keys there is nothing to read.'
-      : 'Decrypted locally with keys only your devices hold.';
+      : 'Decrypted locally with keys only your devices hold';
     await Promise.all(
       svCodes.map(async (c, i) => {
-        await sleep(i * 55);
-        return scramble(c, server ? c.dataset.cipher : c.dataset.plain, { duration: 600 });
+        await sleep(i * 50);
+        return scramble(c, server ? c.dataset.cipher : c.dataset.plain, { duration: 500 });
       }),
     );
     svBusy = false;
@@ -190,13 +168,13 @@
     b.addEventListener('click', () => setView(b.dataset.view)),
   );
 
-  // Show it off once when the section first scrolls into view.
+  // Show the switch once when the section first scrolls into view.
   if (sv && !reduced) {
     const once = new IntersectionObserver(
       async ([e]) => {
         if (!e.isIntersecting) return;
         once.disconnect();
-        await sleep(900);
+        await sleep(800);
         await setView('server');
         await sleep(1800);
         await setView('you');
@@ -205,15 +183,6 @@
     );
     once.observe(sv.querySelector('.sv__panel'));
   }
-
-  /* ---------- Cursor glow on feature tiles ---------- */
-  document.querySelectorAll('[data-glow]').forEach((tile) => {
-    tile.addEventListener('pointermove', (e) => {
-      const r = tile.getBoundingClientRect();
-      tile.style.setProperty('--mx', `${e.clientX - r.left}px`);
-      tile.style.setProperty('--my', `${e.clientY - r.top}px`);
-    });
-  });
 
   /* ---------- Waitlist ---------- */
   const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -224,8 +193,6 @@
     const msg = form.querySelector('.waitlist__msg');
 
     const fail = (text) => {
-      form.classList.remove('is-error');
-      void form.offsetWidth;
       form.classList.add('is-error');
       msg.classList.add('is-error');
       msg.textContent = text;
@@ -258,8 +225,8 @@
         const done = document.createElement('div');
         done.className = 'done';
         done.innerHTML =
-          '<svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15"/><path d="M11 17.5l4 4 8-8"/></svg>' +
-          '<div><b>You’re on the list.</b><span></span></div>';
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>' +
+          '<div><b>You’re on the list</b><span></span></div>';
         done.querySelector('span').textContent = `We’ll write to ${email} when early access opens.`;
         form.prepend(done);
       } catch (err) {
