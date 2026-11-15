@@ -1,0 +1,55 @@
+# Public Caddy for the ruvee.space landing page (apps/landing). Runs as its own process
+# (ruvee-landing-caddy.service), bound to the public address only. The private vault's Caddy
+# (deploy/Caddyfile) is bound to the tailnet addresses with RUVEE_CADDY_BIND, so the two never
+# share a socket and the vault is not reachable from the internet.
+#
+# Environment (/etc/ruvee/landing-caddy.env):
+#   RUVEE_LANDING_BIND   public address(es) to listen on, e.g. 203.0.113.10
+#   RUVEE_LANDING_ROOT   directory holding the static site, e.g. /opt/ruvee-landing/public
+
+{
+	admin off
+	default_bind {$RUVEE_LANDING_BIND}
+}
+
+(headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+		Cross-Origin-Opener-Policy same-origin
+		-Server
+	}
+}
+
+www.ruvee.space {
+	import headers
+	redir https://ruvee.space{uri} permanent
+}
+
+ruvee.space {
+	import headers
+	encode zstd gzip
+
+	# Only the waitlist endpoint is proxied; everything else under /api is a 404.
+	handle /api/waitlist {
+		reverse_proxy 127.0.0.1:4300
+	}
+	handle /api/* {
+		error 404
+	}
+
+	handle {
+		root * {$RUVEE_LANDING_ROOT}
+		@immutable path /fonts/* /og.png /apple-touch-icon.png /favicon.svg
+		header @immutable Cache-Control "public, max-age=604800"
+		@pages path / /index.html /main.js /styles.css
+		header @pages Cache-Control "public, max-age=300"
+		try_files {path} /index.html
+		file_server
+	}
+
+	# No access log: client addresses are not recorded.
+}

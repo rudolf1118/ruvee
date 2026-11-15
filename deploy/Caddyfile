@@ -17,6 +17,11 @@
 
 {
 	admin off
+	# RUVEE_CADDY_BIND (optional): addresses to listen on, space separated. Unset means every
+	# interface, as before. A host that also serves something public (the ruvee.space landing,
+	# deploy/landing/) sets it to the tailnet addresses so the vault cannot be reached through the
+	# public address by asking for its name.
+	default_bind {$RUVEE_CADDY_BIND}
 }
 
 {$RUVEE_SITE_ADDRESS:http://127.0.0.1:3101} {
