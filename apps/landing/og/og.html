@@ -1,0 +1,168 @@
+<!doctype html>
+<!--
+  Source for public/og.png (1200x630). Same direction as the landing page:
+  paper for what you can read, night for the server that only holds ciphertext.
+  Render from the repo root:
+    pnpm --dir apps/web exec playwright screenshot --viewport-size=1200,630 --wait-for-timeout=300 \
+      "file://$PWD/apps/landing/og/og.html" "$PWD/apps/landing/public/og.png"
+  (pnpm --dir runs inside apps/web, so both paths must be absolute.)
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ruvee share image</title>
+    <style>
+      @font-face {
+        font-family: 'Hanken Grotesk';
+        font-weight: 100 900;
+        src: url('../public/fonts/hanken-grotesk-latin.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'JetBrains Mono';
+        font-weight: 400;
+        src: url('../public/fonts/jetbrains-mono-latin.woff2') format('woff2');
+      }
+      :root {
+        --paper: #f8f7f4;
+        --line: #e6e3dc;
+        --ink: #20212b;
+        --ink-2: #3a3b47;
+        --muted: #5e6070;
+        --night: #16151c;
+        --night-line: #2f2e39;
+        --night-ink: #eceaf2;
+        --night-muted: #9b99a8;
+        --night-accent: #b3a1ff;
+        --ok-night: #4cc38a;
+        --brand: #6d4aff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        grid-template-columns: 1fr 400px;
+        gap: 64px;
+        padding: 64px 72px;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: 'Hanken Grotesk', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .copy {
+        display: flex;
+        flex-direction: column;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 28px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .brand svg {
+        width: 44px;
+        height: 44px;
+      }
+      h1 {
+        margin: auto 0 0;
+        font-size: 64px;
+        font-weight: 500;
+        line-height: 1.04;
+        letter-spacing: -0.03em;
+        text-wrap: balance;
+      }
+      p {
+        margin: 24px 0 0;
+        font-size: 26px;
+        line-height: 1.4;
+        color: var(--ink-2);
+      }
+      .url {
+        margin-top: auto;
+        padding-top: 40px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 20px;
+        color: var(--muted);
+      }
+      .pane {
+        align-self: center;
+        border-radius: 20px;
+        background: var(--night);
+        color: var(--night-muted);
+        overflow: hidden;
+      }
+      .pane__bar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        height: 56px;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--night-line);
+        font-size: 20px;
+        color: var(--night-ink);
+        font-weight: 500;
+      }
+      .pane__bar span {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 15px;
+        font-weight: 400;
+        color: var(--night-muted);
+      }
+      pre {
+        margin: 0;
+        padding: 20px 24px 24px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 15px;
+        line-height: 28px;
+        white-space: pre;
+        overflow: hidden;
+      }
+      .k {
+        color: var(--night-ink);
+      }
+      .ok {
+        color: var(--ok-night);
+      }
+      .no {
+        color: var(--night-accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="copy">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#6d4aff" />
+          <circle cx="16" cy="13.5" r="5" fill="none" stroke="#fff" stroke-width="2.6" />
+          <path d="M16 18.5v6" stroke="#fff" stroke-width="2.6" stroke-linecap="round" />
+        </svg>
+        ruvee
+      </div>
+      <h1>The password manager your own server can't read</h1>
+      <p>Self-hosted. Encrypted on your device</p>
+      <div class="url">ruvee.space</div>
+    </div>
+
+    <div class="pane">
+      <div class="pane__bar">Your server <span>Ciphertext only</span></div>
+<pre><span class="k">PUT</span>  /api/sync/9f3ca71e <span class="ok">201</span>
+  body: kF8mIqyDUQwAEx6BKUK0+Ox…
+  stored · readable: <span class="no">no</span>
+<span class="k">PUT</span>  /api/sync/b6ca3913 <span class="ok">201</span>
+  body: 5mraT2Tzhiqj370S6XzfE3…
+  stored · readable: <span class="no">no</span>
+<span class="k">PUT</span>  /api/sync/30843853 <span class="ok">201</span>
+  body: VKAxzv5ZUCLPcSjXdCHQqM…
+  stored · readable: <span class="no">no</span></pre>
+    </div>
+  </body>
+</html>
