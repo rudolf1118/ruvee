@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ruvee: the password manager your own server can't read</title>
+    <meta
+      name="description"
+      content="Ruvee is a self-hosted password manager. Everything is encrypted on your device before it syncs, and your master password never reaches the server. Join early access."
+    />
+    <link rel="canonical" href="https://ruvee.space/" />
+    <meta name="theme-color" content="#f8f7f4" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ruvee.space/" />
+    <meta property="og:site_name" content="Ruvee" />
+    <meta property="og:title" content="Ruvee: the password manager your own server can't read" />
+    <meta
+      property="og:description"
+      content="Self-hosted. Encrypted on your device. Your master password never leaves it. Join early access."
+    />
+    <meta property="og:image" content="https://ruvee.space/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Ruvee: the password manager your own server can't read" />
+    <meta
+      name="twitter:description"
+      content="Self-hosted. Encrypted on your device. Your master password never leaves it."
+    />
+    <meta name="twitter:image" content="https://ruvee.space/og.png" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Ruvee",
+        "applicationCategory": "SecurityApplication",
+        "operatingSystem": "Web, Chromium",
+        "url": "https://ruvee.space/",
+        "description": "A self-hosted, end-to-end encrypted password manager. Currently in development; join early access."
+      }
+    </script>
+
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/main.js" defer></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="nav" data-nav>
+      <div class="wrap nav__inner">
+        <a class="brand" href="/" aria-label="Ruvee home">
+          <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" />
+            <circle cx="16" cy="13.5" r="5" />
+            <path d="M16 18.5v6" />
+          </svg>
+          <span>ruvee</span>
+        </a>
+        <nav class="nav__links" aria-label="Main">
+          <a href="#how">How it works</a>
+          <a href="#server-view">What the server sees</a>
+          <a href="#features">Features</a>
+          <a href="#status">Status</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+        <a class="btn btn--sm btn--secondary" href="#join">Get early access</a>
+        <details class="menu" data-menu>
+          <summary aria-label="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </summary>
+          <nav class="menu__panel" aria-label="Main, small screens">
+            <a href="#how">How it works</a>
+            <a href="#server-view">What the server sees</a>
+            <a href="#features">Features</a>
+            <a href="#status">Status</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+        </details>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- HERO -->
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="wrap hero__inner">
+          <div class="hero__copy">
+            <h1 id="hero-title" class="hero__title reveal">
+              The password manager your own server can't read
+            </h1>
+            <p class="hero__lede reveal">
+              You host Ruvee yourself. Every item is encrypted on your device before it syncs, and
+              your master password never reaches the server. Not once, not even hashed.
+            </p>
+
+            <form class="waitlist reveal" data-waitlist novalidate>
+              <label class="sr-only" for="email-hero">Email address</label>
+              <div class="waitlist__row">
+                <input
+                  id="email-hero"
+                  name="email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  placeholder="you@example.com"
+                  required
+                />
+                <input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" />
+                <button class="btn btn--primary" type="submit">
+                  <span class="btn__label">Join the waitlist</span>
+                  <span class="btn__spinner" aria-hidden="true"></span>
+                </button>
+              </div>
+              <p class="waitlist__msg" role="status" aria-live="polite"></p>
+              <p class="waitlist__fine">One email when early access opens. No tracking</p>
+            </form>
+          </div>
+
+          <!-- Encryption flow: the device reads, the server holds ciphertext -->
+          <div class="flow reveal">
+            <div class="pane pane--device" aria-hidden="true">
+              <div class="pane__bar">
+                <span class="pane__title">Your device</span>
+                <span class="pane__meta"><i class="dot dot--ok"></i>Unlocked</span>
+              </div>
+              <ul class="vault">
+                <li class="vault__row" data-flow-row>
+                  <span class="ico">W</span>
+                  <span class="vault__meta">
+                    <b>work-email</b>
+                    <code data-plain="maple-orbit-quartz-71">maple-orbit-quartz-71</code>
+                  </span>
+                </li>
+                <li class="vault__row" data-flow-row>
+                  <span class="ico">R</span>
+                  <span class="vault__meta">
+                    <b>home-router</b>
+                    <code data-plain="Lantern!Swift9Dune">Lantern!Swift9Dune</code>
+                  </span>
+                </li>
+                <li class="vault__row" data-flow-row>
+                  <span class="ico">B</span>
+                  <span class="vault__meta">
+                    <b>bank</b>
+                    <code data-plain="cobalt-ferry-ninety-2">cobalt-ferry-ninety-2</code>
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <div class="flow__foot">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" /></svg>
+              <span data-flow-status>Encrypted on your device before it leaves</span>
+              <button type="button" class="link" data-flow-replay hidden>Replay</button>
+            </div>
+
+            <div class="wire" aria-hidden="true">
+              <span class="packet" data-packet></span>
+            </div>
+
+            <div class="pane pane--server" aria-hidden="true">
+              <div class="pane__bar">
+                <span class="pane__title">Your server</span>
+                <span class="pane__meta">Ciphertext only</span>
+              </div>
+              <pre class="log" data-log></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- HOW IT WORKS -->
+      <section id="how" class="section" aria-labelledby="how-title">
+        <div class="wrap">
+          <header class="section__head">
+            <h2 id="how-title">Three steps, one rule: the keys stay with you</h2>
+          </header>
+
+          <ol class="steps">
+            <li class="step">
+              <div class="step__art">
+                <svg viewBox="0 0 120 80" aria-hidden="true">
+                  <rect x="30" y="10" width="60" height="60" rx="12" />
+                  <circle cx="60" cy="34" r="9" />
+                  <path d="M60 43v13" />
+                </svg>
+              </div>
+              <h3><span class="step__num">1</span>Create your vault</h3>
+              <p>
+                Choose a master password. Ruvee derives your keys in the browser and gives you a
+                Recovery Kit to keep somewhere safe. We check you saved it before you go on.
+              </p>
+            </li>
+            <li class="step">
+              <div class="step__art">
+                <svg viewBox="0 0 120 80" aria-hidden="true">
+                  <rect x="12" y="18" width="38" height="44" rx="7" />
+                  <rect x="76" y="22" width="30" height="40" rx="6" />
+                  <path class="dash" d="M52 40h22" />
+                </svg>
+              </div>
+              <h3><span class="step__num">2</span>Pair your devices</h3>
+              <p>
+                Add a laptop, another browser or the extension by approving it from a device you
+                already trust. Each one proves it holds its own key.
+              </p>
+            </li>
+            <li class="step">
+              <div class="step__art">
+                <svg viewBox="0 0 120 80" aria-hidden="true">
+                  <path d="M30 54a16 16 0 0 1 2-32 22 22 0 0 1 42-4 16 16 0 0 1 16 36z" />
+                  <path d="M52 40l6 6 12-12" />
+                </svg>
+              </div>
+              <h3><span class="step__num">3</span>Sync, sealed</h3>
+              <p>
+                Changes sync through your own server as encrypted records. Ruvee verifies every
+                sync and shows a real conflict instead of silently picking a winner.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- SERVER VIEW TOGGLE -->
+      <section id="server-view" class="section section--tint" aria-labelledby="sv-title">
+        <div class="wrap sv">
+          <header class="section__head">
+            <h2 id="sv-title">The same vault, through two pairs of eyes</h2>
+            <p class="section__lede">
+              Flip the switch. On your device you see your logins. Your server holds the exact same
+              data and can make no sense of it.
+            </p>
+          </header>
+
+          <div class="sv__panel">
+            <div class="switch" role="group" aria-label="Choose a view">
+              <button type="button" class="switch__opt is-on" data-view="you" aria-pressed="true">
+                You see
+              </button>
+              <button type="button" class="switch__opt" data-view="server" aria-pressed="false">
+                Server sees
+              </button>
+              <span class="switch__thumb" aria-hidden="true"></span>
+            </div>
+            <ul class="sv__grid" data-sv>
+              <li><span>Name</span><code data-sv-text>Personal email</code></li>
+              <li><span>Username</span><code data-sv-text>alex.m@example.com</code></li>
+              <li><span>Password</span><code data-sv-text>tundra-velvet-88-orchid</code></li>
+              <li><span>Website</span><code data-sv-text>https://mail.example.com</code></li>
+              <li><span>2FA code</span><code data-sv-text>482 913</code></li>
+              <li><span>Note</span><code data-sv-text>Backup codes are in the safe</code></li>
+            </ul>
+            <p class="sv__caption" data-sv-caption>Decrypted locally with keys only your devices hold</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES -->
+      <section id="features" class="section" aria-labelledby="feat-title">
+        <div class="wrap">
+          <header class="section__head">
+            <h2 id="feat-title">Built for people who read the security page first</h2>
+          </header>
+
+          <div class="features">
+            <article class="feature feature--wide">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
+              <div>
+                <h3>The server never sees your password</h3>
+                <p>
+                  Login uses OPAQUE, a protocol where the server checks your password without ever
+                  receiving it. Your vault is sealed with libsodium before it leaves the browser.
+                  What the server stores is ciphertext and the minimum it needs to route it.
+                </p>
+                <div class="cipher" aria-hidden="true" data-cipher-strip></div>
+              </div>
+            </article>
+            <article class="feature">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M12 17v4" /></svg>
+              <div>
+                <h3>Runs on your server</h3>
+                <p>Run it on a VPS or a box at home. Your data never sits on someone else's cloud.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v10H4z" /><path d="M8 11h8M8 14h5" /></svg>
+              <div>
+                <h3>Recovery Kit</h3>
+                <p>A printable kit restores your vault if you forget your master password. Only you hold it.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h3M19 12h3M12 2v3M12 19v3" /><circle cx="12" cy="12" r="5" /></svg>
+              <div>
+                <h3>Works offline</h3>
+                <p>Unlock and read your vault with no connection. It catches up the moment you're back.</p>
+              </div>
+            </article>
+            <article class="feature">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+              <div>
+                <h3>2FA codes next to the login</h3>
+                <p>Keep one-time codes with the login they belong to, encrypted like everything else.</p>
+              </div>
+            </article>
+            <article class="feature feature--wide">
+              <svg class="feature__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v4H9zM5 7h14v14H5z" /><path d="M9 13h6" /></svg>
+              <div>
+                <h3>A browser extension that fills on the exact site</h3>
+                <p>
+                  The Chromium extension pairs like any other device and fills only on the exact
+                  origin a login was saved for. A look-alike domain gets nothing.
+                </p>
+                <div class="origin" aria-hidden="true">
+                  <span class="origin__item">https://mail.example.com <b class="is-ok">fills</b></span>
+                  <span class="origin__item">https://mail.examp1e.com <b class="is-no">blocked</b></span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- STATUS / ROADMAP -->
+      <section id="status" class="section section--tint" aria-labelledby="status-title">
+        <div class="wrap">
+          <header class="section__head">
+            <h2 id="status-title">Where Ruvee is today</h2>
+            <p class="section__lede">
+              A password manager should earn trust before it asks for your passwords. Here is
+              exactly what exists and what still has to happen.
+            </p>
+          </header>
+
+          <div class="road">
+            <div class="road__col">
+              <h3><i class="dot dot--ok"></i>Built</h3>
+              <ul>
+                <li>Web vault with logins and secure notes</li>
+                <li>OPAQUE login and device pairing</li>
+                <li>Verified sync with explicit conflicts</li>
+                <li>Recovery Kit and offline unlock</li>
+                <li>2FA codes</li>
+              </ul>
+            </div>
+            <div class="road__col">
+              <h3><i class="dot dot--now"></i>In progress</h3>
+              <ul>
+                <li>Browser extension autofill</li>
+                <li>Mobile app</li>
+                <li>Polished setup for self-hosting</li>
+              </ul>
+            </div>
+            <div class="road__col">
+              <h3><i class="dot dot--next"></i>Before launch</h3>
+              <ul>
+                <li>Independent security review</li>
+                <li>Import from your current manager</li>
+                <li>Early access for the waitlist</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FAQ -->
+      <section id="faq" class="section" aria-labelledby="faq-title">
+        <div class="wrap faq">
+          <header class="section__head">
+            <h2 id="faq-title">Questions worth asking</h2>
+          </header>
+          <div class="faq__list">
+            <details>
+              <summary>Can I put my real passwords in Ruvee today?</summary>
+              <p>
+                Not yet. Ruvee works, but it has not had an independent security review. Until it
+                does, we ask people to use test data only. Join the waitlist and we'll tell you when
+                that changes.
+              </p>
+            </details>
+            <details>
+              <summary>What does "self-hosted" mean for me?</summary>
+              <p>
+                You run the Ruvee server on a machine you control, like a small VPS or a computer at
+                home. Your encrypted vault lives there, not with us. We're working on making setup a
+                few commands long.
+              </p>
+            </details>
+            <details>
+              <summary>What if I forget my master password?</summary>
+              <p>
+                Your Recovery Kit restores access. Without the password or the kit, nobody can open
+                the vault, including whoever runs the server. That is the point.
+              </p>
+            </details>
+            <details>
+              <summary>How is this different from other password managers?</summary>
+              <p>
+                Most managers also encrypt your vault. Ruvee adds two things: the server never learns
+                your master password, even during login, and you decide which server holds your
+                data.
+              </p>
+            </details>
+            <details>
+              <summary>What do you do with my email?</summary>
+              <p>
+                We store it on our own server to send you early-access news. No trackers, no third
+                parties. Reply to any email from us and we'll delete it.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- FINAL CTA -->
+      <section id="join" class="cta" aria-labelledby="cta-title">
+        <div class="wrap cta__inner">
+          <h2 id="cta-title">Be first in line</h2>
+          <p>Early access goes to the waitlist first. One email, when it's ready.</p>
+          <form class="waitlist waitlist--center" data-waitlist novalidate>
+            <label class="sr-only" for="email-cta">Email address</label>
+            <div class="waitlist__row">
+              <input
+                id="email-cta"
+                name="email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                placeholder="you@example.com"
+                required
+              />
+              <input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" />
+              <button class="btn btn--primary" type="submit">
+                <span class="btn__label">Join the waitlist</span>
+                <span class="btn__spinner" aria-hidden="true"></span>
+              </button>
+            </div>
+            <p class="waitlist__msg" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot__inner">
+        <a class="brand brand--sm" href="/" aria-label="Ruvee home">
+          <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" />
+            <circle cx="16" cy="13.5" r="5" />
+            <path d="M16 18.5v6" />
+          </svg>
+          <span>ruvee</span>
+        </a>
+        <p>© 2026 Ruvee. This site sets no cookies and loads nothing from third parties.</p>
+      </div>
+    </footer>
+  </body>
+</html>
