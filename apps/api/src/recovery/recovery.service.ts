@@ -15,6 +15,7 @@ import { ThrottleService } from '../auth/throttle.service.js';
 import { ApiException } from '../common/api-exception.js';
 import { envelopeHeaderOk, fromBase64url, sha256, toBase64url } from '../common/secrets.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { DevicePlatform } from '../generated/prisma/client.js';
 import { SecurityEventsService } from '../security-events/security-events.service.js';
 import { proveCompletion } from '../sessions/completion-proof.js';
 import { ProofService } from '../sessions/proof.service.js';
@@ -42,7 +43,9 @@ export class RecoveryService {
   async start(
     body: RecoveryStartRequest,
     client: ClientContext,
-  ): Promise<RecoveryStartResponse & { token: string; absoluteExpiresAt: Date }> {
+  ): Promise<
+    RecoveryStartResponse & { token: string; absoluteExpiresAt: Date; platform: DevicePlatform }
+  > {
     await this.throttle.assertIpAllowed(client.ip);
     await this.throttle.reserveRecoveryAttempt(body.username);
     const account = await this.prisma.account.findUnique({
@@ -95,6 +98,8 @@ export class RecoveryService {
       deviceId: body.device.id,
       expiresAt: session.absoluteExpiresAt.toISOString(),
       ...session,
+      // A device id the server already knows keeps the platform it was created with.
+      platform: existing?.platform ?? body.device.platform,
     };
   }
 
@@ -143,7 +148,11 @@ export class RecoveryService {
     session: AuthenticatedSession,
     body: RecoveryCompleteRequest,
     client: ClientContext,
-  ): Promise<SessionResponse & { token: string; absoluteExpiresAt: Date }> {
+  ): Promise<{
+    body: SessionResponse;
+    /** The web's new cookie session; absent for a mobile app, whose tokens are in the body. */
+    cookie?: { token: string; absoluteExpiresAt: Date };
+  }> {
     const keys = await this.prisma.accountKeys.findUniqueOrThrow({
       where: { accountId: session.accountId },
     });
@@ -184,8 +193,9 @@ export class RecoveryService {
           AND absolute_expires_at > now()
         FOR UPDATE`;
         if (!live) throw new ApiException('unauthenticated');
-        const [device] = await tx.$queryRaw<{ status: string }[]>`
-        SELECT status::text AS status FROM devices WHERE id = ${session.deviceId}::uuid FOR UPDATE`;
+        const [device] = await tx.$queryRaw<{ status: string; platform: string }[]>`
+        SELECT status::text AS status, platform::text AS platform
+        FROM devices WHERE id = ${session.deviceId}::uuid FOR UPDATE`;
         if (device?.status === 'revoked') throw new ApiException('device_revoked');
         const updated = await tx.accountKeys.updateMany({
           where: { accountId: session.accountId, rowVersion: BigInt(body.expectedRowVersion) },
@@ -224,13 +234,29 @@ export class RecoveryService {
             ...(label === null ? {} : { label }),
           },
         });
-        const created = await this.sessions.create(
-          session.accountId,
-          session.deviceId,
-          tx,
-          now,
-          true,
-        );
+        // As at login: the web gets a cookie, a mobile app bearer tokens (SC-8).
+        const created =
+          device?.platform === 'web'
+            ? {
+                kind: 'cookie' as const,
+                cookie: await this.sessions.create(
+                  session.accountId,
+                  session.deviceId,
+                  tx,
+                  now,
+                  true,
+                ),
+              }
+            : {
+                kind: 'tokens' as const,
+                tokens: await this.sessions.createToken(
+                  session.accountId,
+                  session.deviceId,
+                  tx,
+                  now,
+                  true,
+                ),
+              };
         const context = { accountId: session.accountId, deviceId: session.deviceId, ...client };
         await this.events.record('recovery_completed', context, tx);
         await this.events.record('recovery_key_rotated', context, tx);
@@ -241,11 +267,13 @@ export class RecoveryService {
       where: { id: session.accountId },
     });
     await this.throttle.resetRecovery(account.usernameNormalized);
-    return {
+    const response: SessionResponse = {
       accountId: session.accountId,
       device: { id: session.deviceId, status: 'active' },
       proven: true,
-      ...result,
     };
+    return result.kind === 'cookie'
+      ? { body: response, cookie: result.cookie }
+      : { body: { ...response, tokens: result.tokens } };
   }
 }

@@ -72,7 +72,8 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<SessionResponse> {
     const session = await this.auth.registerFinish(body, this.client(req));
-    this.sessions.setCookie(res, session.token, session.absoluteExpiresAt);
+    if (session.token !== undefined)
+      this.sessions.setCookie(res, session.token, session.absoluteExpiresAt);
     return session.body;
   }
 

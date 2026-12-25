@@ -88,7 +88,7 @@ export class AuthService {
    * Stores, in one transaction: the OPAQUE record, the key material, the first device (active),
    * its session and the empty vault, and marks the token used. Afterwards registration is closed.
    */
-  async registerFinish(body: RegisterFinishRequest, client: ClientContext): Promise<CookieSession> {
+  async registerFinish(body: RegisterFinishRequest, client: ClientContext): Promise<NewSession> {
     await this.throttle.assertIpAllowed(client.ip);
     await this.assertRegistrationOpen();
     await this.assertBootstrapToken(body.bootstrapToken, client);
@@ -204,7 +204,23 @@ export class AuthService {
             updatedAt: now,
           },
         });
-        const session = await this.sessions.create(body.accountId, body.device.id, tx, now, true);
+        // As at login: the web gets a cookie, a mobile app bearer tokens (SC-8).
+        const session =
+          body.device.platform === 'web'
+            ? {
+                kind: 'cookie' as const,
+                cookie: await this.sessions.create(body.accountId, body.device.id, tx, now, true),
+              }
+            : {
+                kind: 'tokens' as const,
+                tokens: await this.sessions.createToken(
+                  body.accountId,
+                  body.device.id,
+                  tx,
+                  now,
+                  true,
+                ),
+              };
         await this.events.record(
           'bootstrap_used',
           { accountId: body.accountId, deviceId: body.device.id, ...client },
@@ -222,14 +238,13 @@ export class AuthService {
         );
         return session;
       });
-      return {
-        body: {
-          accountId: body.accountId,
-          device: { id: body.device.id, status: 'active' },
-          proven: true,
-        },
-        ...token,
+      const response: SessionResponse = {
+        accountId: body.accountId,
+        device: { id: body.device.id, status: 'active' },
+        proven: true,
       };
+      if (token.kind === 'cookie') return { body: response, ...token.cookie };
+      return { body: { ...response, tokens: token.tokens } };
     } catch (error) {
       // A client-chosen id that already exists (another device or vault) is a bad request.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
