@@ -25,7 +25,7 @@ export function restoreExplanation(status: SyncStatus, sessionProblem?: string):
   if (status.state === 'maintenance')
     return 'The server is being restored by its owner and is not available yet. This device keeps its local copy, read-only, and changes nothing until the server opens again.';
   if (status.state === 'reopening')
-    return 'The server was restored from a backup and waits for its owner to reopen it, with a code from the server and the master password from the time of the backup. Until then this device keeps its local copy, read-only.';
+    return 'The server was restored from a backup, and your account waits for you to reopen it. You need a reopening code for your username from the person who runs the server, and your master password from the time of the backup. Until then this device keeps its local copy, read-only.';
   const restored = status.serverRestoredAtMs !== undefined;
   const why = restored
     ? 'The server reports that it was restored from a backup, which can be older than this device.'

@@ -128,6 +128,47 @@ describe('vault engine', () => {
     expect(await a.engine.phase()).toMatchObject({ phase: 'enrolled', username: 'synthetic-user' });
   });
 
+  it('says a username is taken, or an invitation is not valid, and creates nothing', async () => {
+    const server = new FakeServer();
+    for (const refusal of ['username_taken', 'bootstrap_failed'] as const) {
+      const a = await device(server);
+      server.registrationRefusal = refusal;
+      const setup = async () => {
+        const kit = await a.engine.setupBegin({
+          bootstrapToken: TOKEN,
+          username: 'Synthetic-User',
+          password: PASSWORD,
+        });
+        await a.engine.setupVerifyKit({ recoveryKey: kit.recoveryKey });
+        await a.engine.setupFinish();
+      };
+      expect(await code(setup())).toBe(refusal);
+      expect(server.account).toBeUndefined();
+      expect(await a.engine.phase()).toMatchObject({ phase: 'new' });
+    }
+  });
+
+  it('a disabled account opens its local copy but does not sync, and works again once enabled', async () => {
+    const server = new FakeServer();
+    const { a } = await createAccount(server);
+    const saved = await a.engine.save({ draft: login('Kept locally') });
+    await a.engine.sync();
+    server.accountDisabled = true;
+    server.sessionValid = false; // turning an account off ends its sessions
+    const again = await device(server, a.factory, a.api);
+    const unlocked = await again.engine.unlock({ password: PASSWORD });
+    expect(unlocked.sessionProblem).toBe('account_disabled');
+    expect(again.engine.detail({ id: saved.id })).toMatchObject({ title: 'Kept locally' });
+    // A new browser is refused with the reason, and only after the right password.
+    const other = await device(server);
+    expect(await code(other.engine.login({ username: 'synthetic-user', password: PASSWORD }))).toBe(
+      'account_disabled',
+    );
+    server.accountDisabled = false;
+    const back = await device(server, a.factory, a.api);
+    expect((await back.engine.unlock({ password: PASSWORD })).sessionProblem).toBeUndefined();
+  });
+
   it('stores items as ciphertext only, and keeps the password in the worker until asked', async () => {
     const server = new FakeServer();
     const { a, kit } = await createAccount(server);

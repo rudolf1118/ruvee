@@ -9,6 +9,7 @@ import {
 
 /** Newest first, the order in which their down scripts run. */
 const MIGRATIONS = [
+  'prisma/migrations/20261225120000_account_disabled',
   'prisma/migrations/20261112090000_reload_tickets',
   'prisma/migrations/20261029090000_shared_limits',
   'prisma/migrations/20261026200000_device_proof',

@@ -26,8 +26,17 @@ interface WindowRule {
   readonly limit: number;
   readonly windowMs: number;
 }
-/** Unauthenticated authentication attempts per client address. */
-const ADDRESS: WindowRule = { scope: 'address', limit: 20, windowMs: 60_000 };
+/**
+ * Unauthenticated authentication attempts per client address. A login is two requests, and an
+ * office shares one address, so this allows about thirty logins a minute; guessing one account's
+ * password is bounded by the per-username delays, not by this.
+ */
+export const ADDRESS_ATTEMPTS_PER_MINUTE = 60;
+const ADDRESS: WindowRule = {
+  scope: 'address',
+  limit: ADDRESS_ATTEMPTS_PER_MINUTE,
+  windowMs: 60_000,
+};
 /**
  * Wrong reopening codes per client address (review R11). A code is 256 random bits, so a wrong
  * one is never a step towards the right one; this bounds the load, and it never touches a real
@@ -185,8 +194,8 @@ export class ThrottleService {
     throw new ApiException('rate_limited', undefined, Math.max(retry, 1));
   }
 
-  /** At most 10 bootstrap attempts per hour in total (INV-20); counted before the token is checked. */
-  async reserveBootstrapAttempt(now = new Date()): Promise<void> {
+  /** At most 10 wrong setup tokens per hour in total (INV-20); a valid token is never counted. */
+  async reserveBootstrapFailure(now = new Date()): Promise<void> {
     await this.reserveHourly('bootstrap', '', BOOTSTRAP_FAILURES_PER_HOUR, now);
   }
 
@@ -280,7 +289,7 @@ export class ThrottleService {
     return counted;
   }
 
-  /** Per client address: 20 unauthenticated authentication attempts per minute. */
+  /** Per client address: unauthenticated authentication attempts per minute. */
   async assertIpAllowed(ip: string | undefined, now?: Date): Promise<void> {
     if (ip === undefined) return;
     await this.hit(ADDRESS, addressKey(ip), now);
@@ -292,25 +301,15 @@ export class ThrottleService {
   }
 
   /**
-   * Reserves one reopening-code guess for this address before the code is looked up (review
-   * R11): parallel requests share the address's ten. A code that turns out to be the usable one
-   * gives its reservation back with `releaseReopenCodeGuess`, so only wrong, malformed, expired
-   * or used codes stay counted. An address that has used up its guesses is refused even with the
-   * right code until its window ends.
+   * Counts one wrong, malformed, expired or used reopening code against this address (review
+   * R11), after the lookup, in one atomic statement; from the eleventh on it refuses. The usable
+   * code is never counted and never refused here, so one person's mistakes cannot keep another
+   * person behind the same office address out. Guessing gains nothing: a code is 256 random bits,
+   * and every attempt also counts in the address's per-minute window.
    */
-  async reserveReopenCodeGuess(ip: string | undefined, now?: Date): Promise<ReopenGuess> {
-    if (ip === undefined) return undefined;
-    const counted = await this.hit(WRONG_CODE, addressKey(ip), now);
-    return { keyHash: counted.keyHash, windowStart: counted.windowStart };
-  }
-
-  /** The guess was the usable code: it is not counted against the address. */
-  async releaseReopenCodeGuess(guess: ReopenGuess): Promise<void> {
-    if (guess === undefined) return;
-    await this.prisma.$executeRaw`
-      UPDATE rate_windows SET hits = hits - 1
-      WHERE scope = 'wrong_code' AND key_hash = ${guess.keyHash}
-        AND window_start = ${guess.windowStart} AND hits > 0`;
+  async countWrongReopenCode(ip: string | undefined, now?: Date): Promise<void> {
+    if (ip === undefined) return;
+    await this.hit(WRONG_CODE, addressKey(ip), now);
   }
 
   /** Empties every request window (a restore does the same). Used by tests between cases. */
@@ -318,6 +317,3 @@ export class ThrottleService {
     await this.prisma.$executeRaw`DELETE FROM rate_windows`;
   }
 }
-
-/** A reserved reopening-code guess, to give back if the code was the usable one. */
-export type ReopenGuess = { readonly keyHash: Buffer; readonly windowStart: Date } | undefined;

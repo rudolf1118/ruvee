@@ -93,7 +93,7 @@ export type SyncState =
   | 'integrity_error'
   /** The server is being restored by its owner (backup-restore.md §3.5): local copy, read-only. */
   | 'maintenance'
-  /** The restored server waits for its owner to reopen it (§3.13): local copy, read-only. */
+  /** Restored: this account waits for its owner to reopen it (§3.13): local copy, read-only. */
   | 'reopening'
   /**
    * Conflict drafts reached their bound (F-16): nothing is sent until some are resolved. Edits
@@ -154,8 +154,10 @@ export interface UnlockedVault {
     | 'rate_limited'
     /** The server is in restore review (backup-restore.md §3.5). */
     | 'maintenance'
-    /** The restored server waits to be reopened with a code from its host (§3.13). */
+    /** Restored: this account waits to be reopened with a code from the host (§3.13). */
     | 'reopening'
+    /** The operator turned this account off: the local copy stays usable, nothing syncs. */
+    | 'account_disabled'
     /** The password works, but the server does not know this device (a restored server). */
     | 'device_unknown';
   /**
@@ -190,6 +192,10 @@ export type VaultErrorCode =
   | 'rate_limited'
   | 'bootstrap_failed'
   | 'registration_closed'
+  /** Another account on this server has the chosen username. */
+  | 'username_taken'
+  /** The server's operator turned this account off; what is on this device stays readable. */
+  | 'account_disabled'
   | 'invalid_password'
   | 'invalid_username'
   | 'invalid_recovery_key'

@@ -14,8 +14,8 @@ It can't sync, its devices can't be enrolled again, the Recovery Kit is refused 
 restored server holding it can't be reopened. It also never becomes eligible for real data.
 
 Nothing is deleted. Each browser that held the vault keeps its local copy and opens it offline
-with the master password. The way forward is a **new account**, on a **new installation** (V1 has
-one account per server), filled from an encrypted export.
+with the master password. The way forward is a **new account** under another username, with a
+setup token from `ruvee-admin bootstrap-token` (the same server can hold both), filled from an encrypted export.
 
 ## What you can tell from the app
 

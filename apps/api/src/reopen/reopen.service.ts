@@ -45,7 +45,7 @@ interface CodeRow {
 type NewReopen = ReopenStartResponse & { token: string; absoluteExpiresAt: Date };
 
 /**
- * Reopening a restored installation (backup-restore.md §3.13, D-30 option B). The host-issued
+ * Reopening one account of a restored installation (backup-restore.md §3.13, D-30 option B). The host-issued
  * code authenticates **who may reopen**; the snapshot-time password (from a device that holds
  * `SK`) or Recovery Key authenticates **the account**, and is also what decrypts: the code alone
  * opens nothing. Every failure is `401 reopen_failed`. The code is consumed only in the
@@ -80,9 +80,9 @@ export class ReopenService {
     return this.proofs.issue(session, operation);
   }
 
-  /** The usable code with this value, while reopening; or undefined. Never consumes it. */
+  /** The usable code with this value, while its account is locked. Never consumes it. */
   private async usableCode(reopenCode: string): Promise<CodeRow | undefined> {
-    if ((await this.maintenance.state()) !== 'reopening') return undefined;
+    if (!(await this.maintenance.isRestored())) return undefined;
     const hash = reopenCodeHash(reopenCode);
     if (!hash) return undefined;
     const [row] = await this.prisma.$queryRaw<CodeRow[]>`
@@ -91,18 +91,14 @@ export class ReopenService {
   }
 
   /**
-   * The usable code, or a refusal for a wrong one. Each lookup first reserves one of the
-   * address's wrong-code guesses, atomically across processes; the usable code gives it back, so
-   * only a wrong code stays counted, and only against its address, never against a real code.
+   * The usable code, or a refusal for a wrong one. Only a wrong code is counted, against its
+   * address and never against a real code, and only a wrong code is ever refused for it.
    */
   private async presentedCode(reopenCode: string, client: ClientContext): Promise<CodeRow> {
-    const guess = await this.throttle.reserveReopenCodeGuess(client.ip);
     const code = await this.usableCode(reopenCode);
-    if (code) {
-      await this.throttle.releaseReopenCodeGuess(guess);
-      return code;
-    }
-    if ((await this.maintenance.state()) === 'reopening')
+    if (code) return code;
+    await this.throttle.countWrongReopenCode(client.ip);
+    if (await this.maintenance.isRestored())
       await this.events.record('reopen_failed', {
         accountId: null,
         ...client,
@@ -330,7 +326,7 @@ export class ReopenService {
   /**
    * One transaction, the final authorization transition: the new OPAQUE record, password wrap
    * and salt, the new Recovery Kit (a different key id is required) with its wrap and verifier;
-   * every session revoked, every code revoked, the guard `reopening` → `open`; this device
+   * every session and code of this account revoked, this account unlocked; this device
    * active; a normal session for it. Either all of it happens or none: there is no state with a
    * new password and the old kit.
    */
@@ -378,7 +374,7 @@ export class ReopenService {
         // host revocation either commits before this check or waits for this transaction, R13):
         // the session, re-checked because it was authenticated before this transaction, must
         // still be live and linked to an unrevoked code of this restore. Only then does the
-        // function revoke every code and open the guard; the rest of this transaction commits
+        // function revoke this account's codes and unlock it, and no other; the rest of this transaction commits
         // with that change or rolls it back.
         const [opened] = await tx.$queryRaw<{ restore_id: string | null }[]>`
         SELECT ruvee_control.reopen_complete(${session.sessionId}::uuid)::text AS restore_id`;

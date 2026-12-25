@@ -1223,7 +1223,9 @@ registration under an advisory transaction lock.
   - **Wrong reopening codes:** a guess is **reserved** before the lookup (so parallel guesses
     across processes share the address's ten) and released if the code is the usable one. A
     wrong code never touches the real code's failure count (R11, unchanged). An exhausted
-    address is refused even with the right code until its window ends, as before.
+    address is refused even with the right code until its window ends, as before. _(Changed
+    2026-12-25, D-36: the code is looked up first and only a wrong one is counted or refused, so
+    people behind one address cannot block each other.)_
   - **Failures:** a database error or a missing grant refuses the request (`500`); nothing falls
     back to admitting it.
 - **`login_states`** (`SHA-256(loginId)`, purpose, `SHA-256` of the normalized username, account,

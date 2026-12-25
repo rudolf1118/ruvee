@@ -90,7 +90,9 @@ export function messageFor(e: unknown): string {
     case 'locked':
       return 'The vault is locked.';
     case 'server_reopening':
-      return 'Your Ruvee server was restored and waits for its owner to reopen it in the web app. This browser keeps its copy, read-only.';
+      return 'Your account waits to be reopened after the server was restored from a backup. Reopen it in the web app with a code from the person who runs the server. This browser keeps its copy, read-only.';
+    case 'account_disabled':
+      return 'This account was turned off by the person who runs the server. This browser keeps its copy.';
     case 'server_maintenance':
       return 'Your Ruvee server is being restored by its owner and is not available yet. This browser keeps its copy, read-only.';
     default:

@@ -540,7 +540,7 @@ function UnlockedApp({
                   <span>{n.text}</span>
                   {n.id === 'reopen' ? (
                     <Button size="sm" variant="primary" onClick={onReopen}>
-                      Reopen the server
+                      Reopen your account
                     </Button>
                   ) : null}
                   {n.id === 'restore' ? (
@@ -781,7 +781,7 @@ function vaultNotices(vault: UnlockedVault, status: SyncStatus): VaultNotice[] {
     out.push({
       id: 'reopened',
       tone: 'brand',
-      text: 'The server is open again, with your new master password and Recovery Kit. If a device was lost, also replace your Secret Key in Security.',
+      text: 'Your account is open again, with your new master password and Recovery Kit. If a device was lost, also replace your Secret Key in Security.',
     });
   if (vault.passwordUpdated)
     out.push({
@@ -832,6 +832,12 @@ function vaultNotices(vault: UnlockedVault, status: SyncStatus): VaultNotice[] {
       id: 'device-key-missing',
       tone: 'caution',
       text: 'This device opened its local copy but must be enrolled again before it can sync: it has no device key the server accepts. Lock it and choose “Use your Recovery Kit” on the lock screen. Everything on this device, including changes not synced yet, is kept.',
+    });
+  if (vault.sessionProblem === 'account_disabled')
+    out.push({
+      id: 'account-disabled',
+      tone: 'caution',
+      text: messageFor('account_disabled'),
     });
   if (vault.sessionProblem === 'login_failed')
     out.push({

@@ -93,12 +93,13 @@ export function RecoveryFlow({
 
   if (step === 'kit' && mode === 'reopen-password')
     return (
-      <AuthCard title="Reopen the restored server">
+      <AuthCard title="Reopen your account">
         <p className="text-body text-ink-muted">
-          The server was restored from a backup and waits for you. Enter the code from the server
-          and the master password you used <strong>at the time of the backup</strong>. This device
-          keeps all its items. Afterwards you choose a new master password and get a new Recovery
-          Kit, and the old ones stop working.
+          The server was restored from a backup, and your account waits for you. Enter the code you
+          got from the person who runs the server and the master password you used{' '}
+          <strong>at the time of the backup</strong>. This device keeps all its items. Afterwards
+          you choose a new master password and get a new Recovery Kit, and the old ones stop
+          working.
         </p>
         <form
           className="flex flex-col gap-4"
@@ -133,10 +134,10 @@ export function RecoveryFlow({
 
   if (step === 'kit')
     return (
-      <AuthCard title={reopening ? 'Reopen the restored server' : 'Use your Recovery Kit'}>
+      <AuthCard title={reopening ? 'Reopen your account' : 'Use your Recovery Kit'}>
         <p className="text-body text-ink-muted">
           {reopening
-            ? 'The server was restored from a backup and waits for you. Enter the code from the server, and the Recovery Kit you had at the time of the backup. Afterwards you choose a new master password and get a new kit, and the old ones stop working.'
+            ? 'The server was restored from a backup, and your account waits for you. Enter the code you got from the person who runs the server, and the Recovery Kit you had at the time of the backup. Afterwards you choose a new master password and get a new kit, and the old ones stop working.'
             : 'Your Recovery Kit lets you set a new master password and open your vault on this device. Afterwards you get a new kit, and the one you use now stops working.'}
         </p>
         <form

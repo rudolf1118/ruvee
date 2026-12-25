@@ -40,7 +40,7 @@ export const SYNC_LABEL: Record<SyncStatus['state'], string> = {
   session_expired: 'Session ended: unlock again to sync',
   integrity_error: "Read-only: the server's copy didn't pass Ruvee's checks",
   maintenance: 'The server is being restored: read-only',
-  reopening: 'The server waits to be reopened: read-only',
+  reopening: 'Your account waits to be reopened: read-only',
   conflicts_full: 'Sync paused: resolve some conflicts to continue. Nothing was deleted',
 };
 
@@ -53,6 +53,7 @@ const NOTICE: Record<NonNullable<VaultApp['notice']>, string> = {
   rate_limited: messageFor('rate_limited'),
   maintenance: messageFor('server_maintenance'),
   reopening: messageFor('server_reopening'),
+  account_disabled: messageFor('account_disabled'),
   device_unknown: 'The server does not know this device. Your local copy works offline.',
 };
 

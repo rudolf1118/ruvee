@@ -309,7 +309,7 @@ the restore tool creates first, `ruvee_restore_guard`, outside the Prisma schema
 every backup, so a dump can never carry an "open" state into a restore.
 
 ```
- VERIFY ─► PREPARE ─► LOAD ─► MIGRATE ─► APPLY POLICY ─► REVIEW ──(restore-complete)──► REOPENING ─► OPEN
+ VERIFY ─► PREPARE ─► LOAD ─► MIGRATE ─► APPLY POLICY ─► REVIEW ──(restore-complete)──► OPEN, every account locked
  (digest,   (empty db;   (pg_     (prisma    (one tx: end       (maintenance:          (normal
   identity,  guard row    restore)  migrate)   sessions, delete   every /api request     service)
   whole dump 'restoring')                      transients, event, gets 503 maintenance)
@@ -318,15 +318,15 @@ every backup, so a dump can never carry an "open" state into a restore.
    restore-complete refuses; the operator discards that database and starts again
 ```
 
-| State         | Guard row                              | API                           | Fails safely because                                                                                |
-| ------------- | -------------------------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------- |
-| VERIFY        | —                                      | not pointed at it             | Digest, files, identity, metadata, schema, and the whole dump decrypted and hashed; nothing created |
-| PREPARE       | `restoring`, with a fresh `restore_id` | 503 for every `/api` request  | The guard is written **before** any restored row exists                                             |
-| LOAD, MIGRATE | `restoring`                            | 503                           | A partial load is still behind the guard                                                            |
-| APPLY POLICY  | `review` (same transaction)            | 503                           | All or nothing; structural checks inside the transaction                                            |
-| REVIEW        | `review`                               | 503                           | Only the local CLI acts                                                                             |
-| REOPENING     | `reopening`, `review_completed_at`     | 503 except `/api/v1/reopen/*` | Only the host code plus snapshot-time credentials start it (§3.13)                                  |
-| OPEN          | `open`, `reopened_at`                  | normal                        | Reached only by completing the reopening (or, with no account, `restore-complete`)                  |
+| State         | Guard row                              | API                           | Fails safely because                                                                                       |
+| ------------- | -------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| VERIFY        | —                                      | not pointed at it             | Digest, files, identity, metadata, schema, and the whole dump decrypted and hashed; nothing created        |
+| PREPARE       | `restoring`, with a fresh `restore_id` | 503 for every `/api` request  | The guard is written **before** any restored row exists                                                    |
+| LOAD, MIGRATE | `restoring`                            | 503                           | A partial load is still behind the guard                                                                   |
+| APPLY POLICY  | `review` (same transaction)            | 503                           | All or nothing; structural checks inside the transaction                                                   |
+| REVIEW        | `review`                               | 503                           | Only the local CLI acts                                                                                    |
+| (REOPENING)   | `reopening`, `review_completed_at`     | 503 except `/api/v1/reopen/*` | Legacy, before D-36: the whole server waited. `grant-runtime` turns it into OPEN with every account locked |
+| OPEN          | `open`, `reopened_at`                  | normal                        | `restore-complete`. Every account in the snapshot is locked until its own reopening (§3.13)                |
 
 The API (`MaintenanceService`, checked first in the global access guard) opens only on an
 explicit answer (predeployment-review R14, 2026-10-26):
@@ -404,7 +404,7 @@ the command line, so its password is not in the process list or the shell histor
   review: the server cannot rotate `SK`, because only devices hold `AK`.
 - **Passwords and Recovery Kits replaced after the snapshot:** the review prints that the old
   password and the old kit work again **only for the reopening, together with the host code**; the
-  reopening replaces both before anything else opens (§3.13).
+  reopening replaces both before anything else of that account opens (§3.13).
 - **`SK` rotated after the snapshot:** devices that hold the newer keyset stop at their next online
   unlock (`keyset_rollback`); the restored server's keyset holds the old `SK`. The owner starts
   over on those devices and replaces `SK` again. Rotating `SK` again protects only future copies
@@ -413,8 +413,9 @@ the command line, so its password is not in the process list or the shell histor
 **`ruvee-admin restore-complete --restore-id <id> --devices-reviewed
 --accept-restored-credentials`** ends the review. It refuses unless the guard is in `review`,
 the id matches, and both acknowledgements are given; it records `restore_review_completed`,
-moves the guard to `reopening`, and prints the reopening code once (§3.13). With no account in
-the snapshot it opens directly.
+locks every account of the snapshot and moves the guard to `open` in the same transaction
+(§3.13). It prints no code; each account gets its own on demand. With no account in the snapshot
+there is nothing to lock.
 
 ### 3.7 Changes made after the snapshot
 
@@ -544,62 +545,75 @@ Decrypting still needs what it always needs: on the password path, the device's 
 (`AK` is wrapped under a key from `RK`). The code is never key material, so the code alone, or the
 code with a password on a browser without `SK`, opens nothing.
 
-**State machine** (the guard row of §3.5; codes in `ruvee_reopen_codes`, both created by the
-restore tool and excluded from every backup):
+**Per account (D-36, approved by the owner on 2026-12-25).** Until then a server held one account
+and the whole server waited for its owner. With several accounts, one person who is away would
+have kept everybody out. So each account of the snapshot is locked separately, and only its own
+owner opens it. The rule for a single account is unchanged.
+
+**State machine** (the guard row of §3.5; one row per account in `ruvee_control.restore_locks`;
+codes in `ruvee_control.reopen_codes`; all created by the restore tool and excluded from every
+backup):
 
 ```
- REVIEW ──restore-complete──► REOPENING ──────────────── reopen/complete ──────────► OPEN
- (no account in the            │  code issued (hash only),        (one transaction: new OPAQUE
-  snapshot: straight to OPEN)  │  bound to restore_id + account;   record, password wrap, new
-                               │  every /api route except          Recovery Kit wrap and verifier;
-                               │  /api/v1/reopen/* → 503;          every session revoked; every
-                               │  restore-reopen-code: revoke      code revoked; guard → open;
-                               │  codes + reopen sessions,         a normal session for this
-                               ▼  issue a new one                  device)
+ REVIEW ──restore-complete──► OPEN, and for each account of the snapshot:
+
+   LOCKED ──restore-reopen-code──► LOCKED, code issued ──── reopen/complete ────► UNLOCKED
+   (every way in except            (hash only, bound to      (one transaction: new OPAQUE record,
+    /api/v1/reopen/* → 503          restore_id + account;     password wrap, new Recovery Kit
+    reopening, after right          a new code revokes this   wrap and verifier; this account's
+    credentials; wrong ones         account's codes and       sessions and codes revoked; its
+    get the usual errors)           reopen sessions)          lock lifted; a normal session)
+                                         │
+                                         ▼
                       code + credentials verified → code consumed, ONE reopen session
 ```
+
+New accounts, invited after the restore, have no lock and work at once. The API asks
+`ruvee_control.account_locked` before it accepts or creates any session; when the answer is not
+certain, the account counts as locked.
 
 | Step | Transition (durable)                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R0   | `restore` ends in `review` (§3.5). Everything is closed.                                                                                                                                                                                                                                                                                                                                                                                              |
-| R1   | `restore-complete` (host, with the review flags): guard `review` → `reopening`, and one code is issued and printed once. If the snapshot has no account, `review` → `open` as before (registration needs a new setup token).                                                                                                                                                                                                                          |
+| R1   | `restore-complete` (host, with the review flags), one transaction: one lock row per account, guard `review` → `open`. No code is made. When an owner is there to use it: `restore-reopen-code --restore-id <id> --account <username>` prints that account's code once.                                                                                                                                                                                |
 | R2   | The owner starts a reopening: **password path** (`/reopen/login/start` + `finish`: the code, the username, OPAQUE with the snapshot-time password, from a device that is active in the snapshot) or **Recovery Kit path** (`/reopen/recovery/start`: the code, the username, `RAK` of the snapshot-time kit). The code is checked first; it is consumed only in the same transaction that creates the reopen session, after the credentials verified. |
 | R3   | The reopen session (own cookie, 30 minutes, kind `reopen`) may only: read the encrypted material (`/reopen/material`), start the OPAQUE registration of the new password (`/reopen/password/start`), and complete (`/reopen/complete`). The client unwraps `AK`, makes the new password wrap, makes a new Recovery Key, shows it, and checks it typed back before sending anything (as at recovery).                                                  |
-| R4   | `/reopen/complete`, one transaction: the new OPAQUE record, password wrap and salt, the new Recovery Kit wrap, key id and verifier (a different key id is required), every session revoked, every code revoked, the guard `reopening` → `open`, events, and a normal session for this device. On the kit path this device becomes active (`enrolled_via` recovery), as in recovery.                                                                   |
+| R4   | `/reopen/complete`, one transaction: the new OPAQUE record, password wrap and salt, the new Recovery Kit wrap, key id and verifier (a different key id is required), every session and code of this account revoked, its lock lifted, events, and a normal session for this device. On the kit path this device becomes active (`enrolled_via` recovery), as in recovery.                                                                             |
 | —    | Replacing `SK` is optional and uses the existing protocol right after R4 (Security; the new session is within the step-up window). It is not part of the restricted scope.                                                                                                                                                                                                                                                                            |
 
 **Code handling.** 32 random bytes, shown as `RC1-` plus 43 base64url characters, printed only by
-`ruvee-admin restore-complete` or `restore-reopen-code` on the host; only its SHA-256 is stored,
+`ruvee-admin restore-reopen-code` on the host; only its SHA-256 is stored,
 with the `restore_id` and the account it is for. Valid **60 minutes**; **5 failed attempts
 with it** (the right code with wrong credentials, another username or a device without its
 `SK`) revoke it. A wrong, malformed, expired or used code never counts against the usable one
 (predeployment-review R11): it says nothing about any real code, so it is limited only per
 client address (10 per 15 minutes, then `429`), and on the Recovery Kit path the owner's recovery
 budget is charged only once the code is right. Security events record which kind of failure it
-was. At most one code is usable at a
-time: issuing one revokes the others and ends every reopen session. Consumption is one
+was. At most one code per
+account is usable at a time: issuing one revokes that account's others and ends its reopen
+sessions; other accounts' are untouched. Consumption is one
 conditional `UPDATE … WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at > now()` in
 the transaction that creates the reopen session, so concurrent submissions yield one session and
 the others fail; failed credentials never consume it. The code never appears in a URL, a log, an
 event, or browser storage: it is sent in a request body and held by the client only in memory.
 
 **Retry path.** If the code expires, is used up by failures, or the reopen session is lost (tab
-closed, 30 minutes passed), the operator runs `ruvee-admin restore-reopen-code --restore-id <id>`
-on the host. The installation stays in `reopening` throughout; nothing falls back to ordinary
-access.
+closed, 30 minutes passed), the operator runs
+`ruvee-admin restore-reopen-code --restore-id <id> --account <username>` on the host. The account
+stays locked throughout; nothing falls back to ordinary access.
 
 **Which credentials work when:**
 
-| Stage                       | Ordinary login, recovery, registration, pairing, old sessions | Reopening                                           | Snapshot-time password and kit                  | New password and kit |
-| --------------------------- | ------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------- | -------------------- |
-| `restoring`, `review`       | 503                                                           | 503                                                 | Unusable                                        | —                    |
-| `reopening`, before R2      | 503 `reopening`                                               | With a valid code and the snapshot-time credentials | Only together with the code                     | —                    |
-| `reopening`, reopen session | 503 `reopening`                                               | That session, for R3 and R4 only                    | As above (a new code is needed for another try) | Not yet installed    |
-| `open`                      | Normal                                                        | Gone (codes and reopen sessions revoked)            | **Refused**: both were replaced in R4           | Work                 |
+| Stage                          | Ordinary login, recovery, registration, pairing, old sessions | Reopening                                           | Snapshot-time password and kit                  | New password and kit |
+| ------------------------------ | ------------------------------------------------------------- | --------------------------------------------------- | ----------------------------------------------- | -------------------- |
+| `restoring`, `review`          | 503                                                           | 503                                                 | Unusable                                        | —                    |
+| account locked, before R2      | 503 `reopening`                                               | With a valid code and the snapshot-time credentials | Only together with the code                     | —                    |
+| account locked, reopen session | 503 `reopening`                                               | That session, for R3 and R4 only                    | As above (a new code is needed for another try) | Not yet installed    |
+| account unlocked               | Normal                                                        | Gone (codes and reopen sessions revoked)            | **Refused**: both were replaced in R4           | Work                 |
 
 There is no durable state between "password replaced" and "kit replaced": both happen in R4 or
 not at all. An interruption anywhere before R4 leaves the snapshot-time credentials in place and
-the installation closed; the old kit is retired only when the new one, already checked by the
+the account locked; the old kit is retired only when the new one, already checked by the
 client, is installed. Devices keep their local data throughout: the password path updates the
 device's own wrap without touching its items or pending edits; the kit path is for a browser
 without local data and refuses one that has it.
@@ -820,12 +834,12 @@ R8 and R10 are covered by engine tests only.
 
 ## 7. Decision table
 
-| ID       | Decision                                               | Options                                                                                                                                                                                                                                                                                                                                                        | Recommended                                                                    | User-visible consequence                                                                                                                                                                                                                                                                               |
-| -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **D-13** | Portable export format                                 | **A.** Container of existing envelopes; `AK` wrapped under the Recovery Key typed at export (§4). **B.** A, plus an export passphrase: `AK` also wrapped under an Argon2id key from a new passphrase (new purpose `0x09`). **C.** Encrypt the export with the established `age` format (passphrase or X25519 recipient) over A's content.                      | **A**                                                                          | To make or open an export, you need your Recovery Kit. Without it the export is useless. With B, a passphrase opens the file, so a stolen file can be guessed offline at one Argon2id per try. C adds a second library and, in passphrase mode, the same weakness, for no gain over A's existing AEAD. |
-| **D-28** | What restoring a server backup undoes                  | **Revised policy, specified by the owner on 2026-10-26** (§3.6): isolated maintenance-mode installation, all transient state invalidated, closed until a local review completes, restored credentials cannot open it, pre-account snapshot stays closed, `server_restored` with a fresh id. The earlier option A (devices resume at once) is **not** approved. | Revised policy (implemented for development)                                   | Every device signs in again, and only after the owner has reviewed the restore on the server host. Newer data on a device is kept read-only until you export it.                                                                                                                                       |
-| **D-29** | Encrypting dump files at rest (**required** for M1)    | **A.** Ruvee writes plain dumps; the operator must use encrypted storage. **B.** `ruvee-admin backup` encrypts with `age` to an X25519 recipient; the server holds only the public key, the owner holds the identity offline, apart from backup storage and the setup file. **C.** `age` with a passphrase (scrypt). **D.** GPG to an operator key.            | **B: approved by the owner for development (2026-10-26)**; implemented (§3.2)  | A stolen backup or a compromised server cannot read old backups; restoring needs the offline identity, and losing it loses every backup. age does not prove who made a backup: keep each backup's digest apart (§3.2a).                                                                                |
-| **D-30** | Credentials restored from the snapshot after reopening | **A.** After the review, the snapshot-time password and kit work at once; the owner repeats changes. **B.** A restricted reopening bound to a single-use code issued on the server host, with mandatory replacement of the password and the Recovery Kit before anything opens (§3.13). **C.** B for the kit only.                                             | **B: approved by the owner for development (2026-10-26)**; implemented (§3.13) | After a restore, the owner reopens with a code from the server host and the old password or kit, and must set a new password and kit first; the old ones then stop working. Whoever knows only the old credentials cannot take over.                                                                   |
+| ID       | Decision                                               | Options                                                                                                                                                                                                                                                                                                                                                        | Recommended                                                                                                             | User-visible consequence                                                                                                                                                                                                                                                                               |
+| -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **D-13** | Portable export format                                 | **A.** Container of existing envelopes; `AK` wrapped under the Recovery Key typed at export (§4). **B.** A, plus an export passphrase: `AK` also wrapped under an Argon2id key from a new passphrase (new purpose `0x09`). **C.** Encrypt the export with the established `age` format (passphrase or X25519 recipient) over A's content.                      | **A**                                                                                                                   | To make or open an export, you need your Recovery Kit. Without it the export is useless. With B, a passphrase opens the file, so a stolen file can be guessed offline at one Argon2id per try. C adds a second library and, in passphrase mode, the same weakness, for no gain over A's existing AEAD. |
+| **D-28** | What restoring a server backup undoes                  | **Revised policy, specified by the owner on 2026-10-26** (§3.6): isolated maintenance-mode installation, all transient state invalidated, closed until a local review completes, restored credentials cannot open it, pre-account snapshot stays closed, `server_restored` with a fresh id. The earlier option A (devices resume at once) is **not** approved. | Revised policy (implemented for development)                                                                            | Every device signs in again, and only after the owner has reviewed the restore on the server host. Newer data on a device is kept read-only until you export it.                                                                                                                                       |
+| **D-29** | Encrypting dump files at rest (**required** for M1)    | **A.** Ruvee writes plain dumps; the operator must use encrypted storage. **B.** `ruvee-admin backup` encrypts with `age` to an X25519 recipient; the server holds only the public key, the owner holds the identity offline, apart from backup storage and the setup file. **C.** `age` with a passphrase (scrypt). **D.** GPG to an operator key.            | **B: approved by the owner for development (2026-10-26)**; implemented (§3.2)                                           | A stolen backup or a compromised server cannot read old backups; restoring needs the offline identity, and losing it loses every backup. age does not prove who made a backup: keep each backup's digest apart (§3.2a).                                                                                |
+| **D-30** | Credentials restored from the snapshot after reopening | **A.** After the review, the snapshot-time password and kit work at once; the owner repeats changes. **B.** A restricted reopening bound to a single-use code issued on the server host, with mandatory replacement of the password and the Recovery Kit before anything opens (§3.13). **C.** B for the kit only.                                             | **B: approved by the owner for development (2026-10-26)**; implemented (§3.13). **Per account since D-36 (2026-12-25)** | After a restore, the owner reopens with a code from the server host and the old password or kit, and must set a new password and kit first; the old ones then stop working. Whoever knows only the old credentials cannot take over.                                                                   |
 
 ## 8. Implementation plan
 

@@ -1,10 +1,11 @@
 # Ruvee
 
-Monorepo for Ruvee, a self-hosted password manager. **This is a development build of the first
-functional web vault:** account setup with a Recovery Kit check, OPAQUE login, pairing a second
-browser, offline unlock, logins and secure notes, and verified sync with explicit conflicts.
-Recovery, revocation, password change, the extension and mobile are not built. Nothing has been
-independently reviewed: use synthetic data only and never store real credentials. Current state,
+Monorepo for Ruvee, a self-hosted password manager. **This is a development build:** a web vault, a
+Chromium extension and an Android app, for several people on one server with a private vault each.
+It has account setup with a Recovery Kit check, OPAQUE login, device pairing, offline unlock,
+logins, secure notes and authenticator codes, verified sync with explicit conflicts, recovery,
+device removal, password change, and encrypted backup and restore. Shared vaults and iPhone are
+not built. Nothing has been independently reviewed: use synthetic data only and never store real credentials. Current state,
 commands and gaps: [docs/planning/status.md](docs/planning/status.md). Open security architecture decisions are tracked in
 [docs/architecture/open-decisions.md](docs/architecture/open-decisions.md).
 

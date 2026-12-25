@@ -48,9 +48,10 @@ export class AccountController {
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
-    // The latest restore of this server, for clients' wording only (backup-restore.md §3.6).
+    // The latest restore this account went through, for clients' wording only (backup-restore.md
+    // §3.6). An account created after a restore was never behind its devices, so it has none.
     const restore = await this.prisma.securityEvent.findFirst({
-      where: { type: 'server_restored' },
+      where: { accountId: account.id, type: 'server_restored' },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true, details: true },
     });

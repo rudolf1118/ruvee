@@ -18,6 +18,7 @@ import { randomToken, sha256 } from '../common/secrets.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { DeviceStatus, Prisma, RevokeReason } from '../generated/prisma/client.js';
+import { MaintenanceService } from '../maintenance/maintenance.service.js';
 
 /** D-08, approved for development: web sessions 12 h idle (sliding) and 14 days absolute. */
 export const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
@@ -79,12 +80,23 @@ export class SessionService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly maintenance: MaintenanceService,
     config: ConfigService<Env, true>,
   ) {
     this.secure = config.get('SESSION_COOKIE_SECURE', { infer: true }) === 'true';
     this.cookieName = this.secure ? SESSION_COOKIE_SECURE : SESSION_COOKIE_INSECURE_DEV;
     this.recoveryCookieName = this.secure ? RECOVERY_COOKIE_SECURE : RECOVERY_COOKIE_INSECURE_DEV;
     this.reopenCookieName = this.secure ? REOPEN_COOKIE_SECURE : REOPEN_COOKIE_INSECURE_DEV;
+  }
+
+  /**
+   * What a session of an account that is not open gets: the holder of a locked account's session
+   * learns that the account waits to be reopened; a disabled account's session is just over.
+   */
+  private async assertServed(accountId: string, db?: Prisma.TransactionClient): Promise<void> {
+    const state = await this.maintenance.accountState(accountId, db);
+    if (state === 'locked') throw new ApiException('reopening');
+    if (state === 'disabled') throw new ApiException('unauthenticated');
   }
 
   /**
@@ -98,6 +110,8 @@ export class SessionService {
     tx: Prisma.TransactionClient,
     now = new Date(),
   ): Promise<{ id: string; token: string; absoluteExpiresAt: Date }> {
+    if ((await this.maintenance.accountState(accountId, tx)) === 'disabled')
+      throw new ApiException('reopen_failed');
     const id = randomUUID();
     const token = randomToken();
     const absoluteExpiresAt = new Date(now.getTime() + REOPEN_SESSION_MS);
@@ -129,8 +143,8 @@ export class SessionService {
 
   /**
    * A live reopen session: kind `reopen`, not revoked or expired, and still linked to a code of
-   * this restore that was not revoked (issuing a new code ends it), while the installation is
-   * `reopening`. Any other session kind is refused here, and this kind everywhere else.
+   * this restore that was not revoked (issuing a new code ends it), while its account is
+   * locked. Any other session kind is refused here, and this kind everywhere else.
    */
   async authenticateReopen(
     token: string | undefined,
@@ -144,6 +158,8 @@ export class SessionService {
     if (session?.kind !== 'reopen' || session.revokedAt !== null)
       throw new ApiException('unauthenticated');
     if (session.absoluteExpiresAt <= now) throw new ApiException('session_expired');
+    if ((await this.maintenance.accountState(session.accountId)) !== 'locked')
+      throw new ApiException('unauthenticated');
     // Through the operator's function (F-25): the runtime role cannot read the codes.
     const [link] = await this.prisma.$queryRaw<{ via: 'password' | 'recovery' | null }[]>`
       SELECT ruvee_control.reopen_session_via(${session.id}::uuid, ${session.accountId}::uuid)
@@ -167,6 +183,7 @@ export class SessionService {
     tx: Prisma.TransactionClient = this.prisma,
     now = new Date(),
   ): Promise<{ token: string; absoluteExpiresAt: Date }> {
+    await this.maintenance.assertAccountOpen(accountId, tx);
     const token = randomToken();
     const absoluteExpiresAt = new Date(now.getTime() + RECOVERY_SESSION_MS);
     await tx.session.create({
@@ -213,6 +230,7 @@ export class SessionService {
     });
     if (session?.kind !== 'recovery' || session.revokedAt !== null)
       throw new ApiException('unauthenticated');
+    await this.assertServed(session.accountId);
     const web = session.device.platform === 'web';
     if (web !== (carrier === 'cookie')) throw new ApiException('unauthenticated');
     if (session.device.status === 'revoked') throw new ApiException('device_revoked');
@@ -235,6 +253,7 @@ export class SessionService {
     now = new Date(),
     proven = false,
   ): Promise<{ token: string; absoluteExpiresAt: Date }> {
+    await this.maintenance.assertAccountOpen(accountId, tx);
     const token = randomToken();
     const absoluteExpiresAt = new Date(now.getTime() + SESSION_ABSOLUTE_MS);
     await tx.session.create({
@@ -266,6 +285,7 @@ export class SessionService {
     now = new Date(),
     proven = false,
   ): Promise<TokenPair> {
+    await this.maintenance.assertAccountOpen(accountId, tx);
     const accessToken = randomToken();
     const refreshToken = randomToken();
     const accessExpiresAt = new Date(now.getTime() + ACCESS_TOKEN_MS);
@@ -314,6 +334,7 @@ export class SessionService {
       if (!row) throw new ApiException('unauthenticated');
       const session = row.session;
       if (session.kind !== 'token') throw new ApiException('unauthenticated');
+      await this.assertServed(session.accountId, tx);
       if (session.device.status === 'revoked') throw new ApiException('device_revoked');
       if (session.revokedAt !== null) throw new ApiException('unauthenticated');
       if (row.rotatedAt !== null) {
@@ -401,6 +422,7 @@ export class SessionService {
     });
     // A cookie value is never accepted as a bearer token, nor the reverse.
     if (session?.kind !== kind) throw new ApiException('unauthenticated');
+    await this.assertServed(session.accountId);
     if (session.device.status === 'revoked') throw new ApiException('device_revoked');
     if (session.revokedAt !== null) throw new ApiException('unauthenticated');
     if (session.idleExpiresAt <= now || session.absoluteExpiresAt <= now)

@@ -391,6 +391,8 @@ export const SECURITY_EVENT_TYPES = [
   'reopen_failed',
   'restore_reopened',
   'device_proof_failed',
+  'account_disabled',
+  'account_enabled',
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 

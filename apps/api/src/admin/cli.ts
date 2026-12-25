@@ -8,16 +8,23 @@
  *                                           database without it is never served
  *   ruvee-admin grant-runtime               set the runtime role's privileges to exactly its list
  *                                           (after every migration)
- *   ruvee-admin bootstrap-token             print a single-use setup token valid for 60 minutes
+ *   ruvee-admin bootstrap-token             print a single-use setup token valid for 60 minutes: one
+ *                                           new account, for the person it is given to
+ *   ruvee-admin accounts                    list the accounts, their state and last use
+ *   ruvee-admin account-disable --account <username>
+ *                                           turn an account off: every session ends, no login works
+ *   ruvee-admin account-enable --account <username>
  *   ruvee-admin backup --out <dir> --synthetic-test-only
  *                                           encrypted dump of the database to BACKUP_AGE_RECIPIENT
  *   ruvee-admin restore --manifest <file> --identity <file> (--trusted-digest <sha256> | --no-trusted-digest)
  *                                           restore into RESTORE_DATABASE_URL (new, empty)
  *   ruvee-admin restore-review [--revoke-device <id> --reason lost|retired]
  *   ruvee-admin restore-complete --restore-id <id> --devices-reviewed --accept-restored-credentials
- *                                           ends the review; prints the reopening code once
- *   ruvee-admin restore-reopen-code --restore-id <id>
- *                                           a new reopening code (revokes the previous one)
+ *                                           ends the review: the server opens, every account in
+ *                                           the backup stays locked until its owner reopens it
+ *   ruvee-admin restore-reopen-code --restore-id <id> --account <username>
+ *                                           that account's reopening code, printed once (revokes
+ *                                           its previous one)
  *
  * Restore commands read RESTORE_DATABASE_URL, never a command-line URL, so no password appears
  * in the process list (backup-restore.md §3.5, §3.6a). Every other database command reads
@@ -29,9 +36,11 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { normalizeUsername } from '@ruvee/contracts';
 import * as opaque from '@serenity-kit/opaque';
 import { randomToken, sha256 } from '../common/secrets.js';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { AccountError, isServed, listAccounts, setAccountDisabled } from './accounts.js';
 import { applyRuntimeGrants, assertOperator, checkRoleName, RoleError } from './database-roles.js';
 import { connectTo, DbTargetError, parseDbTarget } from './db-target.js';
 import { InstallationError, initInstallation } from './installation.js';
@@ -39,7 +48,6 @@ import { pgToolsFromEnv } from './pg-tools.js';
 import {
   completeRestore,
   issueReopenCode,
-  type IssuedReopenCode,
   createBackup,
   knownMigrations,
   restoreBackup,
@@ -58,6 +66,15 @@ const apiRoot = new URL('../../', import.meta.url).pathname;
 function option(args: string[], name: string): string | undefined {
   const at = args.indexOf(name);
   return at >= 0 ? args[at + 1] : undefined;
+}
+
+/** `--account <username>`, in the form the server stores. */
+function accountOption(args: string[], usage: string): string {
+  const typed = option(args, '--account');
+  if (!typed) fail(`usage: ${usage}`);
+  const username = normalizeUsername(typed);
+  if (!username) fail('--account is not a valid username');
+  return username;
 }
 
 function restoreUrl(): string {
@@ -191,26 +208,47 @@ async function review(args: string[]): Promise<void> {
     r.provenance === 'unchecked'
       ? 'Provenance NOT checked at restore: compare the digest with your own record before opening.'
       : 'Provenance: the digest matched the operator-supplied record.',
-    r.account ? `Account: ${r.account.username}` : 'No account: the snapshot predates the account.',
+    ...(r.accounts.length === 0
+      ? ['No account: the snapshot predates every account.']
+      : [
+          `${String(r.accounts.length)} account${r.accounts.length === 1 ? '' : 's'} in the snapshot.`,
+        ]),
+    ...r.accounts.flatMap((a) => [
+      '',
+      `Account: ${a.username}${a.disabled ? ' (turned off)' : ''}${
+        a.reopening === 'waiting'
+          ? ' (waiting to be reopened)'
+          : a.reopening === 'done'
+            ? ' (open)'
+            : ''
+      }`,
+      '  Devices as of the snapshot (revoke any removed after it, before opening):',
+      ...a.devices.map(
+        (d) =>
+          `    ${d.id}  ${d.platform.padEnd(9)} ${d.status.padEnd(8)} last seen ${d.lastSeenAt ?? 'never'}`,
+      ),
+      '  For the reopening only, together with a host-issued code, these work again:',
+      `    the master password set ${a.validAgain.passwordSetAt ?? '(none)'} (from a device active above)`,
+      `    the Recovery Kit of ${a.validAgain.recoveryKitSetAt ?? '(none)'}`,
+      `    keyset version ${String(a.validAgain.keysetVersion ?? '(none)')}, and the Secret Key in it`,
+      `    ${String(a.validAgain.activeDevices)} active devices, with whatever keys they hold`,
+    ]),
     '',
-    'Devices as of the snapshot (revoke any removed after it, before opening):',
-    ...r.devices.map(
-      (d) =>
-        `  ${d.id}  ${d.platform.padEnd(9)} ${d.status.padEnd(8)} last seen ${d.lastSeenAt ?? 'never'}`,
-    ),
-    '',
-    'For the reopening only, together with the host-issued code, these work again:',
-    `  the master password set ${r.validAgain.passwordSetAt ?? '(none)'} (from a device active below)`,
-    `  the Recovery Kit of ${r.validAgain.recoveryKitSetAt ?? '(none)'}`,
-    `  keyset version ${String(r.validAgain.keysetVersion ?? '(none)')}, and the Secret Key in it`,
-    `  ${String(r.validAgain.activeDevices)} active devices, with whatever keys they hold`,
-    'The reopening replaces the password and the Recovery Kit before anything else opens; then',
-    'replace the Secret Key if a device was lost. The server cannot know about devices added or',
-    'removed, password, kit or Secret Key changes, recoveries or item changes after the snapshot.',
+    'Each owner replaces the password and the Recovery Kit in their own reopening, and until then',
+    'nothing else of their account opens; then they replace the Secret Key if a device was lost.',
+    'The server cannot know about accounts turned off, devices added or removed, password, kit or',
+    'Secret Key changes, recoveries or item changes after the snapshot. Turn off accounts that',
+    'should no longer work (ruvee-admin account-disable).',
     'Ending sessions and replacing the Secret Key never revoke ciphertext or keys that anyone',
     'already copied, from this server or a device.',
     '',
-    `To open: ruvee-admin restore-complete --restore-id ${r.restoreId} --devices-reviewed --accept-restored-credentials`,
+    ...(r.state === 'open'
+      ? r.accounts
+          .filter((a) => a.reopening === 'waiting' && !a.disabled)
+          .map((a) => `To reopen ${a.username}: ${reopenCommand(r.restoreId, a.username)}`)
+      : [
+          `To open: ruvee-admin restore-complete --restore-id ${r.restoreId} --devices-reviewed --accept-restored-credentials`,
+        ]),
   ];
   process.stdout.write(`${lines.join('\n')}\n`);
 }
@@ -226,38 +264,99 @@ async function complete(args: string[]): Promise<void> {
     devicesReviewed: args.includes('--devices-reviewed'),
     acceptRestoredCredentials: args.includes('--accept-restored-credentials'),
   });
-  if (result.state === 'open') {
+  if (result.locked.length === 0) {
     process.stdout.write(
       'The snapshot had no account: the installation is open, and setting up needs a new token\n' +
         '(ruvee-admin bootstrap-token).\n',
     );
     return;
   }
-  printReopenCode(result.reopen, id);
+  process.stdout.write(
+    'The review is complete and the server answers again. Every account in the backup is still\n' +
+      'locked: each one opens only when its own owner reopens it, with a code made for it.\n\n' +
+      'Make each code when that person is there to use it (it lasts 60 minutes):\n' +
+      result.locked.map((username) => `  ${reopenCommand(id, username)}\n`).join(''),
+  );
 }
+
+const reopenCommand = (restoreId: string, username: string) =>
+  `ruvee-admin restore-reopen-code --restore-id ${restoreId} --account ${username}`;
 
 /**
  * The reopening code goes to this terminal only, once (backup-restore.md §3.13). It is never
  * logged, and only its hash is stored.
  */
-function printReopenCode(reopen: IssuedReopenCode, restoreId: string): void {
+async function reopenCode(args: string[]): Promise<void> {
+  const usage =
+    'RESTORE_DATABASE_URL=… ruvee-admin restore-reopen-code --restore-id <id> --account <username>';
+  const id = option(args, '--restore-id');
+  if (!id) fail(`usage: ${usage}`);
+  const username = accountOption(args, usage);
+  const reopen = await issueReopenCode(restoreUrl(), { restoreId: id, username });
   process.stdout.write(
-    'The review is complete. The installation now waits to be reopened by its owner: every\n' +
-      'other request is still refused.\n\n' +
-      `Reopening code (single use, expires ${reopen.expiresAt}; only its hash is stored):\n\n` +
+    `Reopening code for ${username} (single use, expires ${reopen.expiresAt}; only its hash is stored):\n\n` +
       `  ${reopen.code}\n\n` +
-      'Give it to the owner in person. In the web app, the owner enters it together with the\n' +
-      'master password or the Recovery Kit as of the backup, then must set a new password and a\n' +
-      'new Recovery Kit before anything else works. Five failed attempts with it revoke it.\n' +
-      `New code (revokes this one and any reopening in progress):\n` +
-      `  ruvee-admin restore-reopen-code --restore-id ${restoreId}\n`,
+      'Give it to that person directly, and to nobody else. In the web app, they enter it together\n' +
+      'with the master password or the Recovery Kit as of the backup, then must set a new password\n' +
+      'and a new Recovery Kit before their account opens. It opens no other account. Five failed\n' +
+      'attempts with it revoke it; running this command again makes a new code and revokes this one.\n',
   );
 }
 
-async function reopenCode(args: string[]): Promise<void> {
-  const id = option(args, '--restore-id');
-  if (!id) fail('usage: RESTORE_DATABASE_URL=… ruvee-admin restore-reopen-code --restore-id <id>');
-  printReopenCode(await issueReopenCode(restoreUrl(), { restoreId: id }), id);
+/**
+ * Which database a command acted on, and whether an API serves it. After a restore the operator's
+ * URL may still name the old database: turning someone off there would change nothing.
+ */
+async function whichDatabase(c: Awaited<ReturnType<typeof adminClient>>): Promise<string> {
+  const { database } = parseDbTarget(adminUrl());
+  return (await isServed(c))
+    ? `Database: ${database}\n`
+    : `Database: ${database}\n` +
+        'WARNING: no running API serves this database. If the server is running, it uses another\n' +
+        'one (after a restore, the restored one): set RUVEE_ADMIN_DATABASE_URL to that database\n' +
+        'and run this again.\n';
+}
+
+async function accounts(): Promise<void> {
+  const c = await adminClient();
+  try {
+    process.stdout.write(await whichDatabase(c));
+    const list = await listAccounts(c);
+    if (list.length === 0) {
+      process.stdout.write('No accounts yet. Invite someone: ruvee-admin bootstrap-token\n');
+      return;
+    }
+    for (const a of list)
+      process.stdout.write(
+        `${a.username}\n  ${a.state}, ${String(a.activeDevices)} active devices, created ${a.createdAt}, last seen ${a.lastSeenAt ?? 'never'}\n`,
+      );
+  } finally {
+    await c.end();
+  }
+}
+
+async function switchAccount(args: string[], disabled: boolean): Promise<void> {
+  const username = accountOption(
+    args,
+    `ruvee-admin ${disabled ? 'account-disable' : 'account-enable'} --account <username>`,
+  );
+  const c = await adminClient();
+  try {
+    await setAccountDisabled(c, username, disabled);
+    process.stdout.write(await whichDatabase(c));
+  } catch (error) {
+    if (error instanceof AccountError) fail(error.message);
+    throw error;
+  } finally {
+    await c.end();
+  }
+  process.stdout.write(
+    disabled
+      ? `${username} is off: every session ended, and no login, recovery or reopening works.\n` +
+          'Nothing was deleted. A copy of the vault already on their devices can still be opened\n' +
+          'there with the master password, so change any password they should no longer know.\n'
+      : `${username} is on again. They log in as before.\n`,
+  );
 }
 
 const BOOTSTRAP_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -284,10 +383,14 @@ async function opaqueSetup(args: string[]): Promise<void> {
 
 async function bootstrapToken(): Promise<void> {
   const url = adminUrl();
+  const c = await adminClient();
+  try {
+    process.stdout.write(await whichDatabase(c));
+  } finally {
+    await c.end();
+  }
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
   try {
-    if ((await prisma.account.count()) > 0)
-      fail('an account already exists; registration is closed');
     const token = randomToken();
     const now = Date.now();
     await prisma.bootstrapToken.create({
@@ -299,7 +402,8 @@ async function bootstrapToken(): Promise<void> {
       },
     });
     process.stdout.write(
-      `Setup token (single use, expires in 60 minutes; only its hash is stored):\n\n  ${token}\n\n`,
+      `Setup token (single use, expires in 60 minutes; only its hash is stored):\n\n  ${token}\n\n` +
+        'It creates one new account with its own private vault. Give it to one person, directly.\n',
     );
   } finally {
     await prisma.$disconnect();
@@ -377,6 +481,15 @@ switch (command) {
   case 'bootstrap-token':
     await bootstrapToken();
     break;
+  case 'accounts':
+    await accounts();
+    break;
+  case 'account-disable':
+    await switchAccount(rest, true);
+    break;
+  case 'account-enable':
+    await switchAccount(rest, false);
+    break;
   case 'backup':
   case 'restore':
   case 'restore-review':
@@ -395,6 +508,6 @@ switch (command) {
     break;
   default:
     fail(
-      'commands: init | grant-runtime | opaque-setup | bootstrap-token | backup | restore | restore-review | restore-complete | restore-reopen-code',
+      'commands: init | grant-runtime | opaque-setup | bootstrap-token | accounts | account-disable | account-enable | backup | restore | restore-review | restore-complete | restore-reopen-code',
     );
 }

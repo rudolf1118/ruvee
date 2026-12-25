@@ -52,6 +52,10 @@ function describe(e: ActivityEvent): string {
       return 'The vault was reset';
     case 'bootstrap_used':
       return 'Account created';
+    case 'account_disabled':
+      return 'The account was turned off by the server operator';
+    case 'account_enabled':
+      return 'The account was turned on again by the server operator';
     case 'bootstrap_failed':
       return 'Failed setup attempt';
     case 'integrity_warning_reported':

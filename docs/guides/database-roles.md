@@ -64,6 +64,8 @@ RUVEE_ADMIN_DATABASE_URL='postgresql://ruvee_operator:…@127.0.0.1:5432/ruvee' 
 ```
 
 `init` marks the database as a fresh installation and gives `ruvee_runtime` exactly its list.
+`bootstrap-token` prints one invitation for one account; run it again for each person.
+`ruvee-admin accounts`, `account-disable` and `account-enable` take the same operator URL.
 Finally set the API's `DATABASE_URL` to `ruvee_runtime`'s URL and start the API. (Put a leading
 space before commands that contain a password if your shell keeps history, or export the
 variable from a file only you can read.)
@@ -129,6 +131,19 @@ migration row; tickets are transient, so nothing is lost but the next reload ask
 password); as the operator, run the older build's `grant-runtime`; start the older build. Both
 steps are needed: the older build's `grant-runtime` refuses a database with a table it does not
 list, and its restore refuses the newer schema fingerprint.
+
+### 3.3 The several-accounts migration (`20261225120000_account_disabled`, D-36)
+
+It adds the empty column `accounts.disabled_at` and two event types. **Take an encrypted backup
+first**, then stop the API, migrate as the owner, run `grant-runtime` as the operator, and start
+the new build. The API must be stopped before `grant-runtime`: on a restored database that still
+waits for its reopening, that command locks each account and opens the server, and an older API
+does not know the locks.
+
+**Rollback:** an older build knows neither the locks nor turned-off accounts. Do not go back while
+`ruvee-admin accounts` shows an account waiting to be reopened or off: it would be open again with
+the credentials from the backup. Otherwise: stop the API, run the migration's `down.sql` as the
+owner, then the older build's `grant-runtime`, and start the older build.
 
 ## 4. Moving an existing database (set up before F-25)
 

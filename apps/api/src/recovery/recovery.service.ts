@@ -16,6 +16,7 @@ import { ApiException } from '../common/api-exception.js';
 import { envelopeHeaderOk, fromBase64url, sha256, toBase64url } from '../common/secrets.js';
 import { PrismaService } from '../database/prisma.service.js';
 import type { DevicePlatform } from '../generated/prisma/client.js';
+import { MaintenanceService } from '../maintenance/maintenance.service.js';
 import { SecurityEventsService } from '../security-events/security-events.service.js';
 import { proveCompletion } from '../sessions/completion-proof.js';
 import { ProofService } from '../sessions/proof.service.js';
@@ -38,6 +39,7 @@ export class RecoveryService {
     private readonly throttle: ThrottleService,
     private readonly events: SecurityEventsService,
     private readonly proofs: ProofService,
+    private readonly maintenance: MaintenanceService,
   ) {}
 
   async start(
@@ -59,6 +61,8 @@ export class RecoveryService {
       throw new ApiException('recovery_failed');
     }
     const accountId = account.id;
+    // Said only to someone who holds the kit: this account waits for its reopening, or is off.
+    await this.maintenance.assertAccountOpen(accountId);
     // device-proof.md §9: an account from before D-31 has no AVPK, and nothing the Recovery Key
     // proves can establish one. Refused before a device or session exists.
     if (!account.accountKeys.akVerifyKey) {

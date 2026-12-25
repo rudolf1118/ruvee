@@ -171,7 +171,8 @@ test('R14: a restored server, a device ahead with a pending edit, and a device i
   const review = stack.review(restored.database);
   expect(review).toContain('Provenance: the digest matched');
   expect(review).toMatch(/For the reopening only/);
-  const firstCode = stack.complete(restored.database, restored.restoreId);
+  stack.complete(restored.database, restored.restoreId);
+  const firstCode = stack.reopenCode(restored.database, restored.restoreId, USERNAME);
   expect(firstCode).toMatch(/^RC1-/);
 
   // ---- Reopening: still closed; the owner reopens from A with the code (password path) ----
@@ -179,7 +180,7 @@ test('R14: a restored server, a device ahead with a pending edit, and a device i
   await expect(a.getByRole('status').filter({ hasText: 'Waiting to be reopened' })).toBeVisible({
     timeout: 15_000,
   });
-  await a.getByRole('button', { name: 'Reopen the server' }).click();
+  await a.getByRole('button', { name: 'Reopen your account' }).click();
   await a.getByLabel('Reopening code').fill(firstCode);
   await a
     .getByRole('textbox', { name: 'Master password at the time of the backup' })
@@ -187,7 +188,7 @@ test('R14: a restored server, a device ahead with a pending edit, and a device i
   await a.getByRole('button', { name: 'Continue' }).click();
   await expect(a.getByText(/reopening code, username or credential doesn't work/)).toBeVisible();
   // The host retry path: a new code; the first one stops working.
-  const reopenCode = stack.reopenCode(restored.database, restored.restoreId);
+  const reopenCode = stack.reopenCode(restored.database, restored.restoreId, USERNAME);
   await a.getByLabel('Reopening code').fill(firstCode);
   await a.getByRole('textbox', { name: 'Master password at the time of the backup' }).fill(MASTER);
   await a.getByRole('button', { name: 'Continue' }).click();
@@ -210,7 +211,7 @@ test('R14: a restored server, a device ahead with a pending edit, and a device i
   await expect(a.getByText(/doesn't match/)).toBeVisible();
   await a.getByLabel('Recovery Key').fill(newKit);
   await a.getByRole('button', { name: 'Finish and reopen' }).click();
-  await expect(a.getByText(/The server is open again/)).toBeVisible({ timeout: 30_000 });
+  await expect(a.getByText(/Your account is open again/)).toBeVisible({ timeout: 30_000 });
   // A is ahead of the restored server and keeps everything, read-only.
   await expect(a.getByText(/reports that it was restored from a backup/).first()).toBeVisible({
     timeout: 30_000,
@@ -288,12 +289,13 @@ test('reopening on a new browser with the Recovery Kit as of the backup', async 
   await stack.stop();
   const restored = stack.restore(saved.backup);
   await stack.start(restored.database);
-  const code = stack.complete(restored.database, restored.restoreId);
+  stack.complete(restored.database, restored.restoreId);
+  const code = stack.reopenCode(restored.database, restored.restoreId, USERNAME);
 
   const context = await browser.newContext();
   const c = await context.newPage();
   await c.goto('/');
-  await c.getByRole('button', { name: 'Reopen a restored server with your Recovery Kit' }).click();
+  await c.getByRole('button', { name: 'Reopen your account after a server restore' }).click();
   await c.getByLabel('Reopening code').fill(code);
   await c.getByLabel('Username').fill(USERNAME);
   await c.getByLabel('Recovery Key').fill(saved.kit);

@@ -99,7 +99,7 @@ Specified in [authentication.md](../security/authentication.md). Phase 2.
 
 | Method and path                      | Level     | Body to the server, and response                                                                                                                                                                                                                     |
 | ------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /auth/register/start`          | `none`    | `{ bootstrapToken, username, registrationRequest }` → `{ registrationResponse }`. Returns `404` after the first account exists.                                                                                                                      |
+| `POST /auth/register/start`          | `none`    | `{ bootstrapToken, username, registrationRequest }` → `{ registrationResponse }`. `409 username_taken` when another account has the username (only with a valid token).                                                                              |
 | `POST /auth/register/finish`         | `none`    | `{ bootstrapToken, username, registrationRecord, accountId, device: { id, platform, label }, keys: { kdfProfile, saltPw, akId, akEpoch, wrappedAkPassword, recoveryKeyId, wrappedAkRecovery, recoveryVerifier, keysetVersion, keyset } }` → session. |
 | `POST /auth/login/start`             | `none`    | `{ username, startLoginRequest, deviceId?, platform }` → `{ loginId, loginResponse }`                                                                                                                                                                |
 | `POST /auth/login/finish`            | `none`    | `{ loginId, finishLoginRequest }` → session, plus `{ accountId, device: { id, status } }`                                                                                                                                                            |
@@ -185,8 +185,9 @@ There is no HTTP administration API. These commands run on the server host throu
 container ([authentication.md §3](../security/authentication.md#3-account-bootstrap),
 [account-recovery.md §6.2](../security/account-recovery.md#62-operator-reset)):
 
-- `ruvee-admin bootstrap-token`
-- `ruvee-admin delete-account --username <name>`
+- `ruvee-admin bootstrap-token` (one invitation for one account)
+- `ruvee-admin accounts`, `account-disable --account <name>`, `account-enable --account <name>`
+- `ruvee-admin delete-account --username <name>` (designed, **not built**)
 
 ## Errors
 

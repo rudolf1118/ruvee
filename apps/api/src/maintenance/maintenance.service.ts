@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ApiException } from '../common/api-exception.js';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../database/prisma.service.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { privilegeProblems } from '../database/runtime-privileges.js';
 import type { RouteClass } from '../sessions/route-class.js';
 
@@ -15,10 +16,15 @@ const RESTORE_STATES = new Set<GuardState>(['restoring', 'review', 'reopening', 
  * explicit answer opens it: a fresh installation's `ruvee_control.installation` row (from
  * `ruvee-admin init`), or a restore guard in `open`. Everything else is closed: no control
  * schema (`uninitialized`), a guard table without its row or with an unknown state (an
- * interrupted restore), a schema with neither table. `reopening` serves only the reopening.
+ * interrupted restore), a schema with neither table.
+ *
+ * After a restore, `open` is not enough: each account of the snapshot stays locked until its own
+ * owner reopened it (`assertAccountOpen`). `reopening`, which served only the reopening, is the
+ * state of a database restored before accounts were locked one by one; `ruvee-admin
+ * grant-runtime` turns it into `open` with every account locked (restore-control.ts).
  *
  * Every answer is read again on the next request, so a database that becomes a restore target,
- * or moves from `restoring` to `reopening`, is seen at once (review R14). `open` is not cached
+ * or moves from `review` to `open`, is seen at once (review R14). `open` is not cached
  * either: a database never leaves `open`, but the process names its database by URL, and a
  * database dropped and recreated under the same name as a restore target is a new database
  * (follow-up review §18.4).
@@ -46,14 +52,17 @@ export class MaintenanceService {
       return await this.read();
     } catch (error) {
       if (!isPrivilegeError(error)) throw error;
-      if (!this.reportedPrivileges) {
-        this.reportedPrivileges = true;
-        this.logger.error(
-          'The API role may not read the installation state; serving nothing. Run ruvee-admin grant-runtime (docs/guides/database-roles.md).',
-        );
-      }
+      this.reportPrivileges();
       return 'restoring';
     }
+  }
+
+  private reportPrivileges(): void {
+    if (this.reportedPrivileges) return;
+    this.reportedPrivileges = true;
+    this.logger.error(
+      'The API role may not read the installation state; serving nothing. Run ruvee-admin grant-runtime (docs/guides/database-roles.md).',
+    );
   }
 
   private async read(): Promise<GuardState> {
@@ -103,6 +112,48 @@ export class MaintenanceService {
       else this.logger.warn(message);
     }
     return problems;
+  }
+
+  /**
+   * Whether this account may be used at all: `locked` while it waits for its reopening after a
+   * restore, `disabled` after `ruvee-admin account-disable` or if it does not exist. Read again on
+   * every request, inside the caller's transaction when there is one. The lock belongs to the
+   * operator role and is read through `ruvee_control.account_locked`, which answers true when in
+   * doubt; if the function is missing or may not be run, the answer is `maintenance`.
+   */
+  async accountState(
+    accountId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<'open' | 'locked' | 'disabled'> {
+    const [account] = await db.$queryRaw<{ disabled: boolean; restored: boolean }[]>`
+      SELECT disabled_at IS NOT NULL AS disabled,
+             to_regclass('ruvee_control.restore_guard') IS NOT NULL AS restored
+      FROM accounts WHERE id = ${accountId}::uuid`;
+    if (account?.disabled !== false) return 'disabled';
+    if (!account.restored) return 'open';
+    try {
+      const [row] = await db.$queryRaw<{ locked: boolean }[]>`
+        SELECT ruvee_control.account_locked(${accountId}::uuid) AS locked`;
+      return row?.locked === false ? 'open' : 'locked';
+    } catch (error) {
+      if (!isPrivilegeError(error)) throw error;
+      this.reportPrivileges();
+      throw new ApiException('maintenance');
+    }
+  }
+
+  /** Refuses a locked or disabled account. Only for a caller that already proved whose it is. */
+  async assertAccountOpen(accountId: string, db?: Prisma.TransactionClient): Promise<void> {
+    const state = await this.accountState(accountId, db);
+    if (state === 'locked') throw new ApiException('reopening');
+    if (state === 'disabled') throw new ApiException('account_disabled');
+  }
+
+  /** Whether this database came from a restore, so that the reopening functions exist. */
+  async isRestored(): Promise<boolean> {
+    const [row] = await this.prisma.$queryRaw<{ restored: boolean }[]>`
+      SELECT to_regclass('ruvee_control.restore_guard') IS NOT NULL AS restored`;
+    return row?.restored === true;
   }
 
   async isOpen(): Promise<boolean> {

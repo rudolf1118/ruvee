@@ -158,36 +158,48 @@ Kit and keys as of the snapshot), and what the server cannot know.
    RESTORE_DATABASE_URL=… pnpm --filter @ruvee/api admin restore-complete --restore-id <id> --devices-reviewed --accept-restored-credentials
    ```
 
-   It prints a **reopening code** (`RC1-…`) once, valid for 60 minutes. Only its hash is stored.
-   The server is still closed: every request except the reopening ones gets
-   `503 reopening`. (If the snapshot had no account, it opens instead; setting up then needs a new
-   token from `bootstrap-token`.)
+   The server answers again, but **every account in the backup is still locked**, each until its
+   own owner reopens it. No code is printed yet; the command lists the line to run for each
+   account. (If the snapshot had no account, setting up needs a new token from `bootstrap-token`.)
 
-3. **Reopen**, in the web app, with the code **and** a credential as of the backup, on one of two
-   paths. Do not send the code over a channel others can read; it is meant to be typed by the
-   owner, who is normally the person at the host.
+   Point the API's `DATABASE_URL` **and** `RUVEE_ADMIN_DATABASE_URL` at the restored database now.
+   With the old one still in `RUVEE_ADMIN_DATABASE_URL`, `accounts`, `account-disable` and
+   `bootstrap-token` would act on the old database; they print its name and warn when no running
+   API serves it. Then turn off again any account you had turned off **after** the backup: the
+   restored server does not know about it (`ruvee-admin account-disable --account <username>`).
+
+3. **For each account**, when that person is there to use it, make its code:
+
+   ```bash
+   RESTORE_DATABASE_URL=… pnpm --filter @ruvee/api admin restore-reopen-code --restore-id <id> --account <username>
+   ```
+
+   It prints a **reopening code** (`RC1-…`) once, valid for 60 minutes and for that account only.
+   Only its hash is stored. Give it to that person directly, in person or on a call where you know
+   it is them: whoever holds it together with an old password can take over the account. People can
+   reopen in any order, and nobody waits for anybody else.
+
+4. **The owner reopens**, in the web app, with the code **and** their credential as of the backup,
+   on one of two paths.
    - **Password path** (preferred; keeps that device's data): on a device that was active at the
-     time of the backup, unlock, choose **Reopen the server**, enter the code and the master
+     time of the backup, unlock, choose **Reopen your account**, enter the code and the master
      password **as of the backup**. The device's own Secret Key is what decrypts.
-   - **Recovery Kit path**: on a browser with no Ruvee data, choose **Reopen a restored server
-     with your Recovery Kit** on the welcome screen, enter the code, the username and the Recovery
+   - **Recovery Kit path**: on a browser with no Ruvee data, choose **Reopen your
+     account after a server restore** on the welcome screen, enter the code, the username and the Recovery
      Kit **as of the backup**. (A browser that holds a vault refuses this path, so it can never
      wipe newer local data.)
 
    Either way you then **must** set a new master password and get a new Recovery Kit, which you
-   type back before anything is sent. Both are installed in one step; only then does the server
-   open, every old session and code ends, and the old password and kit stop working.
+   type back before anything is sent. Both are installed in one step; only then does the account
+   open, its old sessions and codes end, and the old password and kit stop working.
 
-4. If a device was lost, also replace the Secret Key now (**Security**); the new session is fresh
+5. If a device was lost, also replace the Secret Key now (**Security**); the new session is fresh
    enough. None of this revokes copies anyone already made.
 
 **If the reopening is interrupted** (the code expired, five failed attempts with it used it up, or the
-tab closed during the reopening): issue a new code on the host. It revokes every earlier code and
-reopening in progress. Nothing reopens on its own.
-
-```bash
-RESTORE_DATABASE_URL=… pnpm --filter @ruvee/api admin restore-reopen-code --restore-id <id>
-```
+tab closed during the reopening): make a new code on the host with the same command. It
+revokes that account's earlier codes and any reopening in progress, and leaves other accounts
+alone. Nothing reopens on its own. `restore-review` shows which accounts still wait.
 
 On other devices: those in step with the backup sign in with the **new** password and continue.
 Those ahead show "the server reports that it was restored": open **Security → After a server
@@ -199,23 +211,23 @@ cannot use the password path; use the Recovery Kit path on a new browser.
 
 ## 6. When something fails
 
-| What happened                                                       | What it means                                                                                              | What to do                                                                      |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `verify: … trusted digest …`                                        | This is not the backup you recorded                                                                        | Stop. Find the right set; do not use `--no-trusted-digest` to get past it       |
-| `verify: … could not be decrypted and authenticated`                | Wrong identity, or a damaged, truncated or altered file                                                    | Try another copy of the set; nothing was created                                |
-| `verify: this identity is not the backup's recipient`               | You brought the wrong identity file                                                                        | Use the identity matching `BACKUP_AGE_RECIPIENT` at backup time                 |
-| `verify: … readable by others`                                      | The identity file is not 0600                                                                              | `chmod 600` it                                                                  |
-| `verify: … newer or unknown schema`                                 | The backup is from a newer Ruvee                                                                           | Install the same or a newer Ruvee                                               |
-| `prepare: the target database is not empty`                         | Never restores over data                                                                                   | Create a new, empty database                                                    |
-| `load: …` or `migrate: …`, or the restore was killed                | The new database is half-restored and stays closed (maintenance)                                           | Drop that database; restore again into a new one                                |
-| `load: … objects Ruvee never creates`                               | The dump holds SQL objects Ruvee does not make: the backup is not trustworthy                              | Stop. Drop that database; use another backup and find out who changed this one  |
-| Restore killed during loading                                       | A `ruvee_loader_…` role may remain (its name is in `ruvee_control.restore_guard.loader_role`)              | Drop the database, then `DROP ROLE` that exact name                             |
-| `… query parameters` or `pg_dump read another database`             | The URL or the tools reached something other than the named database                                       | Use a plain URL; check `RUVEE_PG_TOOLS_*`; nothing was written                  |
-| `backup: …` (any)                                                   | Nothing was published                                                                                      | Fix the cause (space, tools, recipient) and run again; delete stray `*.partial` |
-| Web app: "That reopening code, username or credential doesn't work" | A wrong, expired, used or replaced code, or a wrong backup-time credential (five failures revoke the code) | Check them; if needed, `restore-reopen-code` on the host                        |
-| Web app: "newer Secret Key than the backup"                         | That device's `SK` was replaced after the backup                                                           | Reopen with the Recovery Kit path on a browser with no Ruvee data               |
-| Web app: "This browser holds a vault"                               | The Recovery Kit path would replace this browser's data                                                    | Use the password path on it, or another browser                                 |
-| `complete: a reopening code exists only while reopening`            | The server is already open (or not yet reviewed)                                                           | Nothing to do, or finish the review first                                       |
+| What happened                                                       | What it means                                                                                              | What to do                                                                                   |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `verify: … trusted digest …`                                        | This is not the backup you recorded                                                                        | Stop. Find the right set; do not use `--no-trusted-digest` to get past it                    |
+| `verify: … could not be decrypted and authenticated`                | Wrong identity, or a damaged, truncated or altered file                                                    | Try another copy of the set; nothing was created                                             |
+| `verify: this identity is not the backup's recipient`               | You brought the wrong identity file                                                                        | Use the identity matching `BACKUP_AGE_RECIPIENT` at backup time                              |
+| `verify: … readable by others`                                      | The identity file is not 0600                                                                              | `chmod 600` it                                                                               |
+| `verify: … newer or unknown schema`                                 | The backup is from a newer Ruvee                                                                           | Install the same or a newer Ruvee                                                            |
+| `prepare: the target database is not empty`                         | Never restores over data                                                                                   | Create a new, empty database                                                                 |
+| `load: …` or `migrate: …`, or the restore was killed                | The new database is half-restored and stays closed (maintenance)                                           | Drop that database; restore again into a new one                                             |
+| `load: … objects Ruvee never creates`                               | The dump holds SQL objects Ruvee does not make: the backup is not trustworthy                              | Stop. Drop that database; use another backup and find out who changed this one               |
+| Restore killed during loading                                       | A `ruvee_loader_…` role may remain (its name is in `ruvee_control.restore_guard.loader_role`)              | Drop the database, then `DROP ROLE` that exact name                                          |
+| `… query parameters` or `pg_dump read another database`             | The URL or the tools reached something other than the named database                                       | Use a plain URL; check `RUVEE_PG_TOOLS_*`; nothing was written                               |
+| `backup: …` (any)                                                   | Nothing was published                                                                                      | Fix the cause (space, tools, recipient) and run again; delete stray `*.partial`              |
+| Web app: "That reopening code, username or credential doesn't work" | A wrong, expired, used or replaced code, or a wrong backup-time credential (five failures revoke the code) | Check them; if needed, `restore-reopen-code` on the host                                     |
+| Web app: "newer Secret Key than the backup"                         | That device's `SK` was replaced after the backup                                                           | Reopen with the Recovery Kit path on a browser with no Ruvee data                            |
+| Web app: "This browser holds a vault"                               | The Recovery Kit path would replace this browser's data                                                    | Use the password path on it, or another browser                                              |
+| `… restore-reopen-code` refuses                                     | The review is not finished, or that account is already open                                                | Finish the review first, or nothing to do: `ruvee-admin accounts` shows each account's state |
 
 ## 7. Serving the web app and API (Caddy)
 

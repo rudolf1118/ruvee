@@ -7,7 +7,7 @@
 export type ColumnClass = 'M' | 'C' | 'V' | 'O' | 'S';
 
 export const COLUMN_CLASSES: Readonly<Record<string, Readonly<Record<string, ColumnClass>>>> = {
-  accounts: { id: 'M', username_normalized: 'M', created_at: 'M' },
+  accounts: { id: 'M', username_normalized: 'M', created_at: 'M', disabled_at: 'M' },
   opaque_credentials: {
     account_id: 'M',
     registration_record: 'O',

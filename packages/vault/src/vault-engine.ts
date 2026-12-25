@@ -290,6 +290,10 @@ function vaultErrorFrom(error: unknown): VaultError {
         return new VaultError('rate_limited', error.retryAfterSeconds);
       case 'bootstrap_failed':
         return new VaultError('bootstrap_failed');
+      case 'username_taken':
+        return new VaultError('username_taken');
+      case 'account_disabled':
+        return new VaultError('account_disabled');
       case 'unauthenticated':
       case 'session_expired':
         return new VaultError('session_expired');
@@ -1178,6 +1182,7 @@ export class VaultEngine {
       if (e.code === 'offline') return 'offline';
       if (e.code === 'server_maintenance') return 'maintenance';
       if (e.code === 'server_reopening') return 'reopening';
+      if (e.code === 'account_disabled') return 'account_disabled';
       return 'login_failed';
     }
   }

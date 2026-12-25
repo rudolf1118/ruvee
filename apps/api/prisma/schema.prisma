@@ -117,6 +117,8 @@ enum SecurityEventType {
   reopen_failed
   restore_reopened
   device_proof_failed
+  account_disabled
+  account_enabled
 
   @@map("security_event_type")
 }
@@ -141,6 +143,8 @@ model Account {
   id                 String   @id @db.Uuid
   usernameNormalized String   @unique @map("username_normalized")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set by `ruvee-admin account-disable`: no login, recovery, reopening or session works.
+  disabledAt         DateTime? @map("disabled_at") @db.Timestamptz(3)
 
   opaqueCredential OpaqueCredential?
   accountKeys      AccountKeys?

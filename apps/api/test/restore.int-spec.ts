@@ -13,6 +13,7 @@ import type request from 'supertest';
 import { pgToolsFromEnv } from '../src/admin/pg-tools.js';
 import {
   completeRestore,
+  issueReopenCode,
   createBackup,
   type BackupResult,
   knownMigrations,
@@ -342,10 +343,11 @@ describe('server restore into a maintenance-mode installation (real database, re
     expect(review).toMatchObject({
       state: 'review',
       restoreId,
-      account: { username: account.username },
+      accounts: [{ username: account.username, disabled: false, reopening: 'not-yet' }],
     });
-    expect(review.devices.map((d) => d.id)).toContain(otherDevice.id);
-    expect(review.validAgain.keysetVersion).toBe(1);
+    const [reviewed] = review.accounts;
+    expect(reviewed?.devices.map((d) => d.id)).toContain(otherDevice.id);
+    expect(reviewed?.validAgain.keysetVersion).toBe(1);
     expect(JSON.stringify(review)).not.toMatch(/wrapped|verifier|secret_hash|token_hash/i);
 
     await revokeDeviceInReview(target.operator.url, otherDevice.id, 'lost');
@@ -371,9 +373,13 @@ describe('server restore into a maintenance-mode installation (real database, re
       devicesReviewed: true,
       acceptRestoredCredentials: true,
     });
-    if (ended.state !== 'reopening') throw new Error('expected reopening');
-    expect(ended.reopen.code).toMatch(/^RC1-[A-Za-z0-9_-]{43}$/);
-    reopenCode = ended.reopen.code;
+    expect(ended.locked).toEqual([account.username]);
+    const issued = await issueReopenCode(target.operator.url, {
+      restoreId,
+      username: account.username,
+    });
+    expect(issued.code).toMatch(/^RC1-[A-Za-z0-9_-]{43}$/);
+    reopenCode = issued.code;
     const events = await query<{ type: string }>(
       target.url,
       `SELECT type FROM security_events WHERE type IN ('server_restored', 'restore_review_completed', 'device_revoked') ORDER BY created_at`,
@@ -392,10 +398,10 @@ describe('server restore into a maintenance-mode installation (real database, re
         .post('/api/v1/auth/refresh')
         .set(EXT)
         .send({ refreshToken: extensionTokens.refreshToken });
-    // Reopening: only /reopen/* answers, whatever the credentials.
+    // Locked: only the reopening of this account answers, whatever the credentials.
     expectError(await restored.get('/api/v1/account/keys', owner), 'reopening');
     expectError(await refresh(), 'reopening');
-    expectError(await restored.get('/api/v1/recovery/material', recoveryCookie), 'reopening');
+    expectError(await restored.get('/api/v1/recovery/material', recoveryCookie), 'unauthenticated');
     expectError(await login(restored, account.deviceId), 'reopening');
     // The device revoked in the review cannot reopen, even with the code and the password.
     expectError(

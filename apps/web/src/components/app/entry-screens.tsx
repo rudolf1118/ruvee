@@ -49,7 +49,7 @@ export function WelcomeScreen({
         Open an encrypted export
       </Button>
       <Button variant="link" className="-ml-2 self-start" onClick={onReopen}>
-        Reopen a restored server with your Recovery Kit
+        Reopen your account after a server restore
       </Button>
       {showPreviewLink ? (
         <Link

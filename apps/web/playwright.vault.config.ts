@@ -6,8 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  * Browser end-to-end tests of the vault against the real API, on the static export with the
  * production headers. Needs a PostgreSQL server in RUVEE_E2E_ADMIN_DATABASE_URL whose role may
  * create databases; the stack creates and drops its own `ruvee_e2e_*` database. Needs prior
- * builds of the API and the web export. One engine per run (RUVEE_E2E_BROWSER), because the
- * server holds one account.
+ * builds of the API and the web export. One engine per run (RUVEE_E2E_BROWSER): each
+ * run sets up its own server and account.
  */
 const webPort = Number(process.env.RUVEE_E2E_WEB_PORT ?? 3103);
 const apiPort = Number(process.env.RUVEE_E2E_API_PORT ?? 4101);

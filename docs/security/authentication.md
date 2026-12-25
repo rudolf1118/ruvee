@@ -107,9 +107,11 @@ is **not** recommended and must not be used without an explicit owner decision:
 
 ## 3. Account bootstrap
 
-V1 has one account per server.
+A server holds any number of accounts, each with its own private vault (D-36, 2026-12-25; before
+that, one). Accounts share nothing: every query is scoped by the session's account.
 
-1. When the server starts with no account, registration is closed.
+1. Registration is closed except to someone holding a setup token. The operator makes one per
+   person; it is an invitation for exactly one account.
 2. The operator runs the API's admin command on the server host:
    `ruvee-admin bootstrap-token`. It prints a 256-bit random token **to the operator's terminal
    only**, never to the server log, and stores `SHA-256(token)` with a 60-minute expiry.
@@ -121,10 +123,28 @@ V1 has one account per server.
    the Recovery Key before continuing.
 6. `POST /api/v1/auth/register/finish` stores, in one transaction, the OPAQUE record, account key
    material, the recovery verifier, the first device and the first session, and marks the token
-   used. From then on, registration endpoints return `404`.
+   used. If the username belongs to another account, the answer is `409 username_taken` and the
+   token stays usable; only someone holding a valid token can see that answer.
 
 Tokens are single-use, expire, are compared in constant time, and are rate-limited
-([INV-20](security-invariants.md)).
+([INV-20](security-invariants.md)). The token is looked up before anything is counted, and only
+wrong tokens count against that limit, so junk attempts elsewhere cannot block a valid invitation.
+The general limit per address (§7) still applies to everyone, valid token or not.
+
+### 3.1 Turning an account off
+
+For someone who leaves, the operator runs `ruvee-admin account-disable --account <username>` on
+the host (`ruvee-admin accounts` lists them). In one transaction it sets `accounts.disabled_at`,
+ends every session, and deletes the account's pairings, reload tickets, pending logins and unused
+reopening codes. From then on every way in is refused: login and recovery with `403 account_disabled`, and only
+after the credentials were right, so it tells a stranger nothing; an existing session or refresh
+token with the ordinary `401`; a reopening code as a wrong one. The command names the database it
+changed and warns when no running API serves it.
+`account-enable` turns it on again; nothing from before comes back by itself, the owner logs in.
+
+It does not delete the vault, and it cannot take back a copy already on a device: that copy still
+opens there with the master password. Passwords the person knew must be changed where they are
+used. The operator can turn an account off, but can never open one.
 
 ## 4. Login
 
@@ -312,9 +332,9 @@ connection, a stalled event loop), they share one budget.
 | Target                           | Limit (proposed)                                                                                 | Storage    |
 | -------------------------------- | ------------------------------------------------------------------------------------------------ | ---------- |
 | Login failures per username      | After 5 failures, exponential delay starting at 30 s and capped at 15 minutes. Reset on success. | PostgreSQL |
-| Login attempts per client IP     | 20 per minute                                                                                    | PostgreSQL |
+| Login attempts per client IP     | 60 per minute (20 before 2026-12-25; people behind one office connection share it)               | PostgreSQL |
 | Recovery starts per username     | 5 per hour                                                                                       | PostgreSQL |
-| Bootstrap token attempts         | 10 per hour in total                                                                             | PostgreSQL |
+| Wrong bootstrap tokens           | 10 per hour in total; a valid token is never counted here                                        | PostgreSQL |
 | Pairings per account             | At most 3 open and 10 created per hour; exactly one request per pairing                          | PostgreSQL |
 | All other authenticated requests | 300 per minute per session                                                                       | PostgreSQL |
 
@@ -330,11 +350,12 @@ connection, a stalled event loop), they share one budget.
   parallel requests share the bound; the per-session limit is enforced for every
   authenticated request; per-address limits key IPv6 clients by their /64; the API warns once if
   a request carries `X-Forwarded-For` while `TRUSTED_PROXY_ADDRESS` is unset, and at start in
-  production when it is unset. Wrong reopening codes have their own per-address limit (R11).
+  production when it is unset. Wrong reopening codes have their own per-address limit (R11); the
+  usable code is looked up first and is never refused by it (2026-12-25).
 - As built (2026-10-29, §17.2 option B): the per-address, wrong-code and per-session windows are
   fixed windows in `rate_windows`, in database time, each counted by one atomic statement before
-  the work it protects. A wrong-code guess is reserved before the lookup and given back when the
-  code is the usable one. At most 10,000 live windows per scope; beyond that, new keys share one
+  the work it protects. A wrong reopening code is counted right after its
+  lookup (reserved before it until 2026-12-25). At most 10,000 live windows per scope; beyond that, new keys share one
   overflow window under the same limit, and a live window is never removed to make room. A
   database error refuses the request. Pending logins are in `login_states` (§4).
 

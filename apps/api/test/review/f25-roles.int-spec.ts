@@ -72,9 +72,16 @@ async function sqlState(c: pg.Client, sql: string, params: unknown[] = []): Prom
   }
 }
 
+/** `reopening` while the account is still locked; otherwise the guard's own state. */
 const guardOf = async (db: TempDatabase) =>
-  (await query<{ state: string }>(db.url, 'SELECT state FROM ruvee_control.restore_guard'))[0]
-    ?.state;
+  (
+    await query<{ state: string }>(
+      db.url,
+      `SELECT CASE WHEN state = 'open' AND EXISTS
+                     (SELECT 1 FROM ruvee_control.restore_locks WHERE unlocked_at IS NULL)
+                   THEN 'reopening' ELSE state END AS state FROM ruvee_control.restore_guard`,
+    )
+  )[0]?.state;
 const codesOf = (db: TempDatabase) =>
   query<{ failed: number; revoked: boolean; consumed: boolean }>(
     db.url,
@@ -185,8 +192,12 @@ describe('REVIEW F-25 (regression): least-privilege database roles', () => {
       devicesReviewed: true,
       acceptRestoredCredentials: true,
     });
-    if (done.state !== 'reopening') throw new Error('expected reopening');
-    r = { db, restoreId: restored.restoreId, code: done.reopen.code };
+    expect(done.locked).toEqual([account.username]);
+    const issued = await issueReopenCode(db.operator.url, {
+      restoreId: restored.restoreId,
+      username: account.username,
+    });
+    r = { db, restoreId: restored.restoreId, code: issued.code };
   }, 180_000);
 
   afterAll(async () => {
@@ -244,7 +255,7 @@ describe('REVIEW F-25 (regression): least-privilege database roles', () => {
        JOIN pg_roles o ON o.oid = p.proowner WHERE n.nspname = 'ruvee_control'`,
       [r.db.runtime.name],
     );
-    expect(fns).toHaveLength(5);
+    expect(fns).toHaveLength(6);
     for (const f of fns)
       expect(f).toEqual({
         owner: r.db.operator.name,
@@ -393,30 +404,36 @@ describe('REVIEW F-25 (regression): least-privilege database roles', () => {
       expect(await codesOf(r.db)).toEqual(codesBefore);
       expect(await guardOf(r.db)).toBe('reopening');
 
-      // Only from `reopening`: a guard in review refuses consumption and completion.
+      // Only from `open`: a guard in review refuses consumption and completion.
       await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'review'`);
       expect(await consume(code.code_id, live, 'recovery')).toBe(false);
-      await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'reopening'`);
+      await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'open'`);
 
       // The permitted transition is atomic with the caller's transaction: rolled back, nothing.
       await c.query('BEGIN');
       expect(await consume(code.code_id, live, 'recovery')).toBe(true);
       expect(await complete(live)).toBe(r.restoreId);
-      expect((await c.query('SELECT state FROM ruvee_control.restore_guard')).rows).toEqual([
-        { state: 'open' },
-      ]);
+      expect(
+        (await c.query('SELECT ruvee_control.account_locked($1) AS locked', [device.account_id]))
+          .rows,
+      ).toEqual([{ locked: false }]);
       await c.query('ROLLBACK');
       expect(await guardOf(r.db)).toBe('reopening');
       expect(await codesOf(r.db)).toEqual(codesBefore);
 
-      // Consumed, then the guard leaves `reopening` before completion: refused.
+      // Consumed, then the guard leaves `open` before completion: refused.
       expect(await consume(code.code_id, live, 'recovery')).toBe(true);
       expect(await consume(code.code_id, live, 'recovery')).toBe(false);
       await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'review'`);
       expect(await complete(live)).toBeNull();
-      await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'reopening'`);
+      await query(r.db.url, `UPDATE ruvee_control.restore_guard SET state = 'open'`);
       // A host-issued new code revokes the consumed one: the session can no longer complete.
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
       expect(await complete(live)).toBeNull();
       expect(await guardOf(r.db)).toBe('reopening');
     } finally {

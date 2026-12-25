@@ -33,6 +33,8 @@ const DETAIL_FIELDS: Readonly<Record<SecurityEventType, readonly string[]>> = {
   reopen_failed: ['reason'],
   restore_reopened: ['restoreId', 'via'],
   device_proof_failed: ['operation'],
+  account_disabled: [],
+  account_enabled: [],
 };
 
 const DETAIL_VALUE = /^[A-Za-z0-9_-]{1,64}$/;
