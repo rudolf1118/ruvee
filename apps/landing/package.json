@@ -1,0 +1,10 @@
+{
+  "name": "@ruvee/landing",
+  "private": true,
+  "description": "Public landing page for ruvee.space and its waitlist service. No dependencies.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "start": "RUVEE_LANDING_STATIC=public RUVEE_WAITLIST_FILE=.data/waitlist.jsonl node server/waitlist.mjs"
+  }
+}
