@@ -48,7 +48,9 @@
 
   // The small-screen menu closes when a link is chosen.
   const menu = document.querySelector('[data-menu]');
-  menu?.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => (menu.open = false)));
+  menu
+    ?.querySelectorAll('a')
+    .forEach((a) => a.addEventListener('click', () => (menu.open = false)));
 
   /* ---------- The one entrance: the hero fades in on load ---------- */
   const heroReveals = document.querySelectorAll('.hero .reveal');
@@ -72,7 +74,9 @@
   }
   const ts = () => new Date().toISOString().slice(11, 19);
   const logStored = () => {
-    addLog(`${ts()} <span class="k">PUT</span>  /api/sync/${rand(HEX, 8)} <span class="ok">201</span>`);
+    addLog(
+      `${ts()} <span class="k">PUT</span>  /api/sync/${rand(HEX, 8)} <span class="ok">201</span>`,
+    );
     addLog(`  body: ${rand(B64, 26)}…`);
     addLog(`  stored · readable: <span class="no">no</span>`);
   };

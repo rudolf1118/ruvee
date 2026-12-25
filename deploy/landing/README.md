@@ -3,11 +3,11 @@
 The public landing page (`apps/landing/public`) and its waitlist service
 (`apps/landing/server/waitlist.mjs`) run on the rehearsal host next to the private vault.
 
-| Piece                       | Listens on                         | Notes                                      |
-| --------------------------- | ---------------------------------- | ------------------------------------------ |
-| `ruvee-landing-caddy`       | public address, 80 and 443         | Let's Encrypt certificate for ruvee.space  |
-| `ruvee-waitlist`            | 127.0.0.1:4300                     | emails in `/var/lib/ruvee-waitlist/`       |
-| `ruvee-caddy` (the vault)   | tailnet addresses only, 80 and 443 | `RUVEE_CADDY_BIND` in `/etc/ruvee/caddy.env` |
+| Piece                     | Listens on                         | Notes                                        |
+| ------------------------- | ---------------------------------- | -------------------------------------------- |
+| `ruvee-landing-caddy`     | public address, 80 and 443         | Let's Encrypt certificate for ruvee.space    |
+| `ruvee-waitlist`          | 127.0.0.1:4300                     | emails in `/var/lib/ruvee-waitlist/`         |
+| `ruvee-caddy` (the vault) | tailnet addresses only, 80 and 443 | `RUVEE_CADDY_BIND` in `/etc/ruvee/caddy.env` |
 
 The vault's Caddy used to listen on every interface and relied on `ufw` dropping the internet.
 Opening 443 for the landing page would have let anyone reach the vault on the public address by
@@ -17,10 +17,10 @@ then opens the firewall.
 
 ## DNS (Namecheap)
 
-| Type  | Host | Value           |
-| ----- | ---- | --------------- |
-| A     | @    | `<public-ip>`   |
-| CNAME | www  | ruvee.space.    |
+| Type  | Host | Value         |
+| ----- | ---- | ------------- |
+| A     | @    | `<public-ip>` |
+| CNAME | www  | ruvee.space.  |
 
 No AAAA record: the host has no public IPv6 address.
 

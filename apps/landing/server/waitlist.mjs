@@ -89,7 +89,9 @@ function readBody(req) {
 
 async function waitlist(req, res) {
   // Caddy replaces X-Forwarded-For with the client address (it trusts no upstream proxy).
-  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress).split(',')[0].trim();
+  const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress)
+    .split(',')[0]
+    .trim();
   if (limited(ip)) return send(res, 429, { error: 'rate_limited' });
   if (!String(req.headers['content-type']).startsWith('application/json')) {
     return send(res, 415, { error: 'unsupported_media_type' });
@@ -160,8 +162,10 @@ const server = createServer(async (req, res) => {
   try {
     const path = req.url.split('?')[0];
     if (path === '/api/waitlist' && req.method === 'POST') return await waitlist(req, res);
-    if (path === '/api/waitlist/health' && req.method === 'GET') return send(res, 200, { ok: true });
-    if (STATIC && (req.method === 'GET' || req.method === 'HEAD')) return await serveStatic(req, res);
+    if (path === '/api/waitlist/health' && req.method === 'GET')
+      return send(res, 200, { ok: true });
+    if (STATIC && (req.method === 'GET' || req.method === 'HEAD'))
+      return await serveStatic(req, res);
     send(res, 404, { error: 'not_found' });
   } catch (e) {
     console.error('waitlist: unexpected', e);
