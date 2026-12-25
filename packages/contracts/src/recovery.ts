@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import {
   OPAQUE_BYTES,
+  accountPlatformSchema,
   U32_MAX,
   deviceLabelSchema,
   devicePublicKeySchema,
   kdfProfileSchema,
   keyProofSchema,
   proofNonceSchema,
-  webPlatformSchema,
+  tokenTextSchema,
   uuidSchema,
   usernameSchema,
 } from './auth.js';
@@ -27,7 +28,7 @@ export const recoveryStartRequestSchema = z.strictObject({
   username: usernameSchema,
   /** `RAK`, 32 bytes. Compared as `SHA-256(RAK)` in constant time. */
   recoveryAuthKey: base64urlBytes({ length: 32 }),
-  device: z.strictObject({ id: uuidSchema, platform: webPlatformSchema }),
+  device: z.strictObject({ id: uuidSchema, platform: accountPlatformSchema }),
 });
 export type RecoveryStartRequest = z.infer<typeof recoveryStartRequestSchema>;
 
@@ -35,6 +36,11 @@ export const recoveryStartResponseSchema = z.strictObject({
   accountId: uuidSchema,
   deviceId: uuidSchema,
   expiresAt: z.iso.datetime({ offset: false }),
+  /**
+   * Mobile platforms only (SC-8): the recovery session as a bearer token, sent only to the
+   * recovery endpoints. The web gets it as its own HttpOnly cookie instead.
+   */
+  recoveryToken: tokenTextSchema.optional(),
 });
 export type RecoveryStartResponse = z.infer<typeof recoveryStartResponseSchema>;
 

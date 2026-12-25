@@ -74,6 +74,10 @@ export class FakeServer {
    */
   reopenCode: string | undefined;
   private reopenConsumed = false;
+  /** While set, the operator disabled this account: valid credentials get 403 account_disabled. */
+  accountDisabled = false;
+  /** While set, registration is refused with this code, as a multi-account server does. */
+  registrationRefusal: 'username_taken' | 'bootstrap_failed' | undefined;
   recoverySessions = new Set<string>();
   rowVersion = 1;
   /** Stands in for the OPAQUE record: which password the server would accept. */
@@ -380,6 +384,11 @@ export class FakeServer {
     return {
       registerStart: (body) => {
         this.check(body);
+        if (this.registrationRefusal !== undefined)
+          this.fail(
+            this.registrationRefusal === 'username_taken' ? 409 : 403,
+            this.registrationRefusal,
+          );
         if (this.account) this.fail(404, 'not_found');
         return Promise.resolve({ registrationResponse: 'A'.repeat(86) });
       },
@@ -448,6 +457,7 @@ export class FakeServer {
         this.check(body);
         const account = this.account;
         if (!account || loginTag !== this.passwordTag) this.fail(401, 'login_failed');
+        if (this.accountDisabled) this.fail(403, 'account_disabled');
         this.sessionValid = true;
         let id = loginDevice;
         if (!id || !this.devices.has(id)) {

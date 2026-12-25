@@ -1,7 +1,11 @@
 import { createServer, connect, type Server, type Socket } from 'node:net';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../../src/config/env.js';
-import { loginSubject, ThrottleService } from '../../src/auth/throttle.service.js';
+import {
+  ADDRESS_ATTEMPTS_PER_MINUTE,
+  loginSubject,
+  ThrottleService,
+} from '../../src/auth/throttle.service.js';
 import {
   INSTANCE_LOCK_KEY,
   InstanceLockService,
@@ -157,15 +161,17 @@ describe('S-1 residual: limits shared by two overlapping processes (real databas
         ),
       );
       expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(5);
-      // Before option B each process counted its own 20 attempts per address per minute. Now
-      // forty at once from one address, split over both processes, admit twenty.
+      // Before option B each process counted its own attempts per address per minute. Now twenty
+      // too many at once from one address, split over both processes, are refused.
       const at = new Date();
       const perAddress = await Promise.allSettled(
-        Array.from({ length: 40 }, (_, i) =>
+        Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 20 }, (_, i) =>
           (i % 2 === 0 ? one : two).assertIpAllowed('192.0.2.7', at),
         ),
       );
-      expect(perAddress.filter((r) => r.status === 'fulfilled')).toHaveLength(20);
+      expect(perAddress.filter((r) => r.status === 'fulfilled')).toHaveLength(
+        ADDRESS_ATTEMPTS_PER_MINUTE,
+      );
     } finally {
       await Promise.all(prismas.map((p) => p.$disconnect()));
     }

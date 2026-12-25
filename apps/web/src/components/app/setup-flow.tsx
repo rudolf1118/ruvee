@@ -124,8 +124,8 @@ export function SetupFlow({
           </Notice>
         ) : null}
         <p className="text-body text-ink-muted">
-          This server holds one account. To create it, you need the setup token from the server
-          owner&apos;s terminal (
+          Your account has its own private vault; nobody else on this server can open it, not even
+          the person who runs it. To create it, ask them for a setup token (
           <code className="font-mono text-small">ruvee-admin bootstrap-token</code>).
         </p>
         <form

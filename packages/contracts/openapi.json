@@ -115,7 +115,7 @@
     "/api/v1/auth/register/start": {
       "post": {
         "operationId": "registerStart",
-        "summary": "OPAQUE registration step 1 for the first account, with the bootstrap token.",
+        "summary": "OPAQUE registration step 1 for a new account, with a single-use bootstrap token.",
         "x-ruvee-access": "none",
         "requestBody": {
           "required": true,
@@ -207,8 +207,8 @@
               }
             }
           },
-          "404": {
-            "description": "The requested resource does not exist.",
+          "409": {
+            "description": "Another account on this server has this username.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -220,7 +220,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorNotFound"
+                  "$ref": "#/components/schemas/ErrorUsernameTaken"
                 }
               }
             }
@@ -298,7 +298,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -427,8 +427,8 @@
               }
             }
           },
-          "404": {
-            "description": "The requested resource does not exist.",
+          "409": {
+            "description": "Another account on this server has this username.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -440,7 +440,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorNotFound"
+                  "$ref": "#/components/schemas/ErrorUsernameTaken"
                 }
               }
             }
@@ -518,7 +518,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -695,7 +695,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -810,7 +810,7 @@
             }
           },
           "403": {
-            "description": "The request origin is not allowed.",
+            "description": "The request origin is not allowed. / This account has been turned off by the person who runs the server.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -822,7 +822,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorCsrfRejected"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorCsrfRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorAccountDisabled"
+                    }
+                  ]
                 }
               }
             }
@@ -900,7 +907,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -1105,7 +1112,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -1229,7 +1236,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -1449,7 +1456,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -1647,7 +1654,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -1870,7 +1877,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -2096,7 +2103,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -2227,7 +2234,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -2402,7 +2409,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -2639,7 +2646,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -2847,7 +2854,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3076,7 +3083,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3218,7 +3225,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3447,7 +3454,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3676,7 +3683,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3800,7 +3807,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -3949,7 +3956,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4073,7 +4080,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4204,7 +4211,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4353,7 +4360,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4540,7 +4547,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4791,7 +4798,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4896,7 +4903,7 @@
             }
           },
           "403": {
-            "description": "The request origin is not allowed.",
+            "description": "The request origin is not allowed. / This account has been turned off by the person who runs the server.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -4908,7 +4915,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorCsrfRejected"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorCsrfRejected"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorAccountDisabled"
+                    }
+                  ]
                 }
               }
             }
@@ -4986,7 +5000,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -5092,7 +5106,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -5284,7 +5298,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -5494,7 +5508,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -5714,7 +5728,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -7184,7 +7198,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -7306,7 +7320,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -7522,7 +7536,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -7745,7 +7759,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -7986,7 +8000,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -8158,7 +8172,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -8381,7 +8395,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -8627,7 +8641,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -8876,7 +8890,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -9051,7 +9065,7 @@
             }
           },
           "503": {
-            "description": "The server is being restored by its owner and is not available yet. / The server was restored and waits for its owner to reopen it.",
+            "description": "The server is being restored by its owner and is not available yet. / The server was restored and this account waits for its owner to reopen it.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/X-Request-Id"
@@ -9186,7 +9200,11 @@
               },
               "platform": {
                 "type": "string",
-                "const": "web"
+                "enum": [
+                  "web",
+                  "ios",
+                  "android"
+                ]
               },
               "label": {
                 "type": "string",
@@ -9381,7 +9399,9 @@
             "type": "string",
             "enum": [
               "web",
-              "extension"
+              "extension",
+              "ios",
+              "android"
             ]
           }
         },
@@ -10775,7 +10795,9 @@
                     "reopen_started",
                     "reopen_failed",
                     "restore_reopened",
-                    "device_proof_failed"
+                    "device_proof_failed",
+                    "account_disabled",
+                    "account_enabled"
                   ]
                 },
                 "deviceId": {
@@ -10890,7 +10912,11 @@
               },
               "platform": {
                 "type": "string",
-                "const": "web"
+                "enum": [
+                  "web",
+                  "ios",
+                  "android"
+                ]
               }
             },
             "required": [
@@ -10922,6 +10948,10 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "recoveryToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
           }
         },
         "required": [
@@ -11191,7 +11221,11 @@
               },
               "platform": {
                 "type": "string",
-                "const": "web"
+                "enum": [
+                  "web",
+                  "ios",
+                  "android"
+                ]
               }
             },
             "required": [
@@ -11577,7 +11611,9 @@
             "type": "string",
             "enum": [
               "web",
-              "extension"
+              "extension",
+              "ios",
+              "android"
             ]
           },
           "devicePublicKey": {
@@ -12023,6 +12059,34 @@
             "properties": {
               "statusCode": {
                 "type": "number",
+                "const": 403
+              },
+              "error": {
+                "type": "string",
+                "const": "account_disabled"
+              },
+              "message": {
+                "type": "string",
+                "const": "This account has been turned off by the person who runs the server."
+              },
+              "requestId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$"
+              }
+            },
+            "required": [
+              "statusCode",
+              "error",
+              "message",
+              "requestId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "statusCode": {
+                "type": "number",
                 "const": 401
               },
               "error": {
@@ -12256,6 +12320,34 @@
               "message": {
                 "type": "string",
                 "const": "This account predates device keys and cannot establish one; move it to a new account."
+              },
+              "requestId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$"
+              }
+            },
+            "required": [
+              "statusCode",
+              "error",
+              "message",
+              "requestId"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "statusCode": {
+                "type": "number",
+                "const": 409
+              },
+              "error": {
+                "type": "string",
+                "const": "username_taken"
+              },
+              "message": {
+                "type": "string",
+                "const": "Another account on this server has this username."
               },
               "requestId": {
                 "type": "string",
@@ -12650,7 +12742,7 @@
               },
               "message": {
                 "type": "string",
-                "const": "The server was restored and waits for its owner to reopen it."
+                "const": "The server was restored and this account waits for its owner to reopen it."
               },
               "requestId": {
                 "type": "string",
@@ -12972,6 +13064,34 @@
         ],
         "additionalProperties": false
       },
+      "ErrorAccountDisabled": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "const": 403
+          },
+          "error": {
+            "type": "string",
+            "const": "account_disabled"
+          },
+          "message": {
+            "type": "string",
+            "const": "This account has been turned off by the person who runs the server."
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
       "ErrorDeviceRevoked": {
         "type": "object",
         "properties": {
@@ -13210,6 +13330,34 @@
           "message": {
             "type": "string",
             "const": "This account predates device keys and cannot establish one; move it to a new account."
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          }
+        },
+        "required": [
+          "statusCode",
+          "error",
+          "message",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "ErrorUsernameTaken": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "number",
+            "const": 409
+          },
+          "error": {
+            "type": "string",
+            "const": "username_taken"
+          },
+          "message": {
+            "type": "string",
+            "const": "Another account on this server has this username."
           },
           "requestId": {
             "type": "string",
@@ -13604,7 +13752,7 @@
           },
           "message": {
             "type": "string",
-            "const": "The server was restored and waits for its owner to reopen it."
+            "const": "The server was restored and this account waits for its owner to reopen it."
           },
           "requestId": {
             "type": "string",

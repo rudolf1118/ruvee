@@ -49,12 +49,16 @@ export const uuidSchema = z
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 
 /**
- * Platforms that can log in. `web` gets a cookie session; `extension` gets bearer tokens
- * (authentication.md §5). Mobile arrives in Phase 6.
+ * Platforms that can log in. `web` gets a cookie session; `extension`, `ios` and `android` get
+ * bearer tokens (authentication.md §5). The pairing request MAC already codes all four
+ * (`PLATFORM_CODES` in @ruvee/crypto).
  */
-export const platformSchema = z.enum(['web', 'extension']);
-/** Registration and recovery use cookie sessions, so they happen in the web app. */
-export const webPlatformSchema = z.literal('web');
+export const platformSchema = z.enum(['web', 'extension', 'ios', 'android']);
+/**
+ * Platforms that can create an account or recover one (SC-8): the web app with cookie sessions,
+ * and the mobile apps with bearer tokens, as at login. The extension does neither.
+ */
+export const accountPlatformSchema = z.enum(['web', 'ios', 'android']);
 export const devicePlatformSchema = z.enum(['web', 'extension', 'ios', 'android']);
 export const deviceStatusSchema = z.enum(['pending', 'active', 'revoked']);
 
@@ -135,7 +139,7 @@ export const registerFinishRequestSchema = z.strictObject({
   accountId: uuidSchema,
   device: z.strictObject({
     id: uuidSchema,
-    platform: webPlatformSchema,
+    platform: accountPlatformSchema,
     label: deviceLabelSchema.optional(),
   }),
   keys: accountKeyMaterialSchema,
@@ -387,6 +391,8 @@ export const SECURITY_EVENT_TYPES = [
   'reopen_failed',
   'restore_reopened',
   'device_proof_failed',
+  'account_disabled',
+  'account_enabled',
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 

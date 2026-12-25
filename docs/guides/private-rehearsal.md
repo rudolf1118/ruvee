@@ -181,8 +181,8 @@ In this order (database-roles.md §2, with these names):
 3. As the operator: `sudo -u ruvee-ops /opt/ruvee/current/deploy/bin/ruvee-admin init`
    (marks a fresh installation and grants the runtime role exactly its list).
 4. After every later migration: step 2, then `… ruvee-admin grant-runtime`.
-5. When you are ready to create the synthetic account: `… ruvee-admin bootstrap-token`
-   (single use, 60 minutes).
+5. For each synthetic account: `… ruvee-admin bootstrap-token` (single use, 60 minutes, one
+   account).
 
 ## 7. Services, health, restarts, logs, disk
 
@@ -232,10 +232,12 @@ Follow server-backup-restore.md §4 and §5, with:
 - the identity copied for this run only into `/run/ruvee-restore/` (mode 0700, owner
   `ruvee-ops`) and deleted right after, and the digest from your offline record;
 - `sudo -u ruvee-ops env RESTORE_DATABASE_URL=… /opt/ruvee/current/deploy/bin/ruvee-admin restore …`,
-  timed (`time`), then `restore-review` and `restore-complete`.
+  timed (`time`), then `restore-review` and `restore-complete`, then `restore-reopen-code
+--restore-id <id> --account <username>` for each account.
 
 To serve the restored database: stop `ruvee-api`, change the database name in `DATABASE_URL` in
-`/etc/ruvee/api.env`, start it. The old database stays untouched until you decide otherwise (§10).
+`/etc/ruvee/api.env` **and** in `RUVEE_ADMIN_DATABASE_URL` in the operator's environment file, start
+it. The old database stays untouched until you decide otherwise (§10).
 
 ## 10. Upgrade, rollback, cleanup
 

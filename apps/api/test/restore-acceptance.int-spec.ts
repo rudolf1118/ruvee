@@ -7,6 +7,7 @@ import { pgToolsFromEnv } from '../src/admin/pg-tools.js';
 import { signLogin } from './support/device-proof.js';
 import {
   completeRestore,
+  issueReopenCode,
   createBackup,
   knownMigrations,
   restoreBackup,
@@ -97,8 +98,13 @@ async function restoredServer(backup: BackupResult, key: TestBackupKey) {
     devicesReviewed: true,
     acceptRestoredCredentials: true,
   });
-  if (ended.state !== 'reopening') throw new Error('expected reopening');
-  return { db, code: ended.reopen.code };
+  const [username] = ended.locked;
+  if (!username) throw new Error('expected a locked account');
+  const { code } = await issueReopenCode(db.operator.url, {
+    restoreId: result.restoreId,
+    username,
+  });
+  return { db, code };
 }
 
 /** The reopening of §3.13 on either path; returns the normal session cookie it ends with. */
@@ -248,8 +254,8 @@ describe('R3: missing or mismatched OPAQUE setup material fails safely', () => {
     restored = await startHarness({ database: db });
     const h = restored;
 
-    // Ordinary login is closed while reopening, whatever the setup.
-    expect((await startLoginFor(h, account, SYNTHETIC_PASSWORD)).res.status).toBe(503);
+    // Ordinary login fails too: the client rejects the OPAQUE response, so nothing finishes.
+    expect(await login(h, account)).toBeUndefined();
     // The password path of the reopening fails: the client rejects the OPAQUE response made
     // with another setup, so the password is never accepted and no session is created.
     expect((await reopenWithPassword(h, account, code)).finish).toBeUndefined();

@@ -18,6 +18,18 @@ import { TABLE_INVENTORY } from './backup-inventory.js';
 
 export const CONTROL_SCHEMA = 'ruvee_control';
 export const GUARD_TABLE = `${CONTROL_SCHEMA}.restore_guard`;
+export const LOCKS_TABLE = `${CONTROL_SCHEMA}.restore_locks`;
+
+/**
+ * One row per account of the snapshot, written when the review ends (backup-restore.md §3.13):
+ * the account stays closed until its own owner reopens it. Never part of a backup.
+ */
+export const LOCKS_DDL = `CREATE TABLE ${LOCKS_TABLE} (
+  account_id uuid PRIMARY KEY,
+  restore_id uuid NOT NULL,
+  locked_at timestamptz NOT NULL DEFAULT now(),
+  unlocked_at timestamptz
+)`;
 
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
@@ -48,6 +60,34 @@ export async function assertEmptyDatabase(c: pg.Client): Promise<boolean> {
 export async function createControlSchema(c: pg.Client): Promise<void> {
   await c.query(`CREATE SCHEMA ${CONTROL_SCHEMA}`);
   await c.query(`REVOKE ALL ON SCHEMA ${CONTROL_SCHEMA} FROM PUBLIC`);
+}
+
+/** As the operator, inside the caller's transaction: locks every account of the snapshot. */
+export async function lockAllAccounts(c: pg.Client): Promise<void> {
+  await c.query(
+    `INSERT INTO ${LOCKS_TABLE} (account_id, restore_id)
+     SELECT a.id, g.restore_id FROM public.accounts a, ${GUARD_TABLE} g WHERE g.id = 1`,
+  );
+}
+
+/**
+ * A database restored before accounts were locked one by one has no lock table. `grant-runtime`
+ * adds it, inside its transaction: an installation still waiting for its reopening becomes open
+ * with every account locked, which is what a restore produces now; one already open stays open.
+ */
+export async function upgradeRestoreLocks(c: pg.Client): Promise<void> {
+  const { rows } = await c.query<{ guard: boolean; locks: boolean }>(
+    `SELECT to_regclass('${GUARD_TABLE}') IS NOT NULL AS guard,
+            to_regclass('${LOCKS_TABLE}') IS NOT NULL AS locks`,
+  );
+  if (!rows[0]?.guard || rows[0].locks) return;
+  await c.query(LOCKS_DDL);
+  const waiting = await c.query(
+    `SELECT 1 FROM ${GUARD_TABLE} WHERE id = 1 AND state = 'reopening' FOR UPDATE`,
+  );
+  if (waiting.rowCount !== 1) return;
+  await lockAllAccounts(c);
+  await c.query(`UPDATE ${GUARD_TABLE} SET state = 'open' WHERE id = 1 AND state = 'reopening'`);
 }
 
 /**

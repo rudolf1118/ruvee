@@ -6,6 +6,11 @@ to `main` (which still holds Phase 1) and for pull requests. Commit IDs changed 
 This is a development build with synthetic data only. Nothing here has been independently
 reviewed, and it must not hold real secrets (D-19).
 
+**2026-12-25, branch `integrate/mobile` (local, not pushed):** the Android app is merged with the
+web vault and extension, and one server now holds several accounts with private vaults (D-36):
+an invitation per person, turning an account off, and a separate reopening per account after a
+restore. Shared vaults are not built. The table below predates this.
+
 ## Where the work is
 
 | Branch                | Contents                                                                               |
@@ -18,7 +23,7 @@ Run `git log --oneline main..vault/web-vault` for the commits.
 
 ## What works now
 
-A complete single-user web vault across several browsers, against the real API and database:
+A complete web vault for several people (one private vault each), across several browsers, against the real API and database:
 
 - **Account setup** with the operator's setup token, a master password (D-09 policy), and a
   Recovery Kit that must be typed back before the account is created (D-06).

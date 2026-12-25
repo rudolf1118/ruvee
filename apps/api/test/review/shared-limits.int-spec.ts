@@ -14,6 +14,7 @@ import {
 } from '../../src/auth/login-state.store.js';
 import { OpaqueServerService } from '../../src/auth/opaque-server.service.js';
 import {
+  ADDRESS_ATTEMPTS_PER_MINUTE,
   loginSubject,
   ThrottleService,
   WINDOWS_PER_SCOPE,
@@ -106,17 +107,20 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
   });
 
   describe('request windows', () => {
-    it('per address: one budget of 20 across processes, reserved atomically, /64 for IPv6', async () => {
+    it('per address: one budget across processes, reserved atomically, /64 for IPv6', async () => {
       const at = new Date('2026-10-29T12:00:00.000Z');
       const results = await Promise.allSettled(
-        Array.from({ length: 60 }, (_, i) =>
+        Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 40 }, (_, i) =>
           (i % 2 === 0 ? a : b).throttle.assertIpAllowed(
             `2001:db8:1:2::${(i + 1).toString(16)}`,
             at,
           ),
         ),
       );
-      expect(settledCounts(results)).toEqual({ admitted: 20, refused: 40 });
+      expect(settledCounts(results)).toEqual({
+        admitted: ADDRESS_ATTEMPTS_PER_MINUTE,
+        refused: 40,
+      });
       // Another /64 and an IPv4 address have their own windows.
       await a.throttle.assertIpAllowed('2001:db8:1:3::1', at);
       await b.throttle.assertIpAllowed('198.51.100.7', at);
@@ -140,46 +144,22 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       await a.throttle.assertSessionAllowed('33333333-3333-4333-8333-333333333333', at);
     });
 
-    it('wrong reopening codes: 10 per address across processes; the usable code gives its guess back', async () => {
+    it('wrong reopening codes: 10 per address across processes', async () => {
       const at = new Date('2026-10-29T12:00:00.000Z');
       const results = await Promise.allSettled(
         Array.from({ length: 15 }, (_, i) =>
-          (i % 2 === 0 ? a : b).throttle.reserveReopenCodeGuess('203.0.113.9', at),
+          (i % 2 === 0 ? a : b).throttle.countWrongReopenCode('203.0.113.9', at),
         ),
       );
       expect(settledCounts(results)).toEqual({ admitted: 10, refused: 5 });
-      // Another address is unaffected; its usable code gives its reservation back each time,
-      // so a right code never uses up the address's guesses.
-      for (let i = 0; i < 25; i++) {
-        const guess = await (i % 2 === 0 ? a : b).throttle.reserveReopenCodeGuess(
-          '203.0.113.10',
-          at,
-        );
-        await (i % 2 === 0 ? b : a).throttle.releaseReopenCodeGuess(guess);
-      }
-      const [row] = await query<{ hits: number }>(
-        db.url,
-        `SELECT hits FROM rate_windows WHERE scope = 'wrong_code' AND key_hash = $1`,
-        [sha256('wrong_code\u0000203.0.113.10')],
-      );
-      expect(row?.hits).toBe(0);
-      // A release from an earlier window never takes from the next one.
-      const old = await a.throttle.reserveReopenCodeGuess('203.0.113.11', at);
-      const later = new Date(at.getTime() + 15 * 60_000);
-      await a.throttle.reserveReopenCodeGuess('203.0.113.11', later);
-      await a.throttle.releaseReopenCodeGuess(old);
-      const [after] = await query<{ hits: number }>(
-        db.url,
-        `SELECT hits FROM rate_windows WHERE scope = 'wrong_code' AND key_hash = $1`,
-        [sha256('wrong_code\u0000203.0.113.11')],
-      );
-      expect(after?.hits).toBe(1);
+      await a.throttle.countWrongReopenCode('203.0.113.10', at);
     });
 
     it('at the bound, live windows are kept and new keys share one overflow window; expired ones make room', async () => {
       const at = new Date('2026-10-29T12:00:00.000Z');
-      // One address used up its 20 before the table fills.
-      for (let i = 0; i < 20; i++) await a.throttle.assertIpAllowed('198.51.100.20', at);
+      // One address used up its window before the table fills.
+      for (let i = 0; i < ADDRESS_ATTEMPTS_PER_MINUTE; i++)
+        await a.throttle.assertIpAllowed('198.51.100.20', at);
       await expect(a.throttle.assertIpAllowed('198.51.100.20', at)).rejects.toMatchObject({
         code: 'rate_limited',
       });
@@ -203,13 +183,16 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       await expect(b.throttle.assertIpAllowed('198.51.100.20', at)).rejects.toMatchObject({
         code: 'rate_limited',
       });
-      // ...and new addresses share one window of 20, across both processes.
+      // ...and new addresses share one window, across both processes.
       const results = await Promise.allSettled(
-        Array.from({ length: 30 }, (_, i) =>
+        Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 10 }, (_, i) =>
           (i % 2 === 0 ? a : b).throttle.assertIpAllowed(`192.0.2.${String(i + 1)}`, at),
         ),
       );
-      expect(settledCounts(results)).toEqual({ admitted: 20, refused: 10 });
+      expect(settledCounts(results)).toEqual({
+        admitted: ADDRESS_ATTEMPTS_PER_MINUTE,
+        refused: 10,
+      });
       expect(await count()).toBe(WINDOWS_PER_SCOPE + 1);
       // Once the flood's windows have ended they are removed, and a new address gets its own.
       const later = new Date(at.getTime() + 60_000);
@@ -244,7 +227,7 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       const at = new Date('2026-10-29T12:00:00.000Z');
       await fillWindows(at, WINDOWS_PER_SCOPE - 1);
       const results = await Promise.allSettled(
-        Array.from({ length: 80 }, (_, i) =>
+        Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 60 }, (_, i) =>
           (i % 2 === 0 ? a : b).throttle.assertIpAllowed(`203.0.113.${String(i + 1)}`, at),
         ),
       );
@@ -253,7 +236,11 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
         db.url,
         `SELECT count(*)::int AS n FROM rate_windows
          WHERE scope = 'address' AND key_hash = ANY($1::bytea[])`,
-        [Array.from({ length: 80 }, (_, i) => sha256(`address\u0000203.0.113.${String(i + 1)}`))],
+        [
+          Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 60 }, (_, i) =>
+            sha256(`address\u0000203.0.113.${String(i + 1)}`),
+          ),
+        ],
       );
       const [overflow] = await query<{ hits: number }>(
         db.url,
@@ -268,14 +255,15 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       expect(await liveWindows(at)).toBeLessThanOrEqual(
         WINDOWS_PER_SCOPE - 1 + 2 * DATABASE_POOL_MAX + 1,
       );
-      // Every other key went to the overflow window, which admitted at most its 20.
-      expect(overflow?.hits).toBe(21);
-      expect(admitted).toBe(ownWindows + 20);
+      // Every other key went to the overflow window, which admitted at most its limit.
+      expect(overflow?.hits).toBe(ADDRESS_ATTEMPTS_PER_MINUTE + 1);
+      expect(admitted).toBe(ownWindows + ADDRESS_ATTEMPTS_PER_MINUTE);
     });
 
     it('expiry boundaries: a window counts until its last millisecond and ends exactly at its length', async () => {
       const at = new Date('2026-10-29T12:00:00.000Z');
-      for (let i = 0; i < 20; i++) await a.throttle.assertIpAllowed('198.51.100.40', at);
+      for (let i = 0; i < ADDRESS_ATTEMPTS_PER_MINUTE; i++)
+        await a.throttle.assertIpAllowed('198.51.100.40', at);
       const last = new Date(at.getTime() + 60_000 - 1);
       await expect(b.throttle.assertIpAllowed('198.51.100.40', last)).rejects.toMatchObject({
         code: 'rate_limited',
@@ -309,15 +297,15 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       await query(
         db.url,
         `INSERT INTO rate_windows (scope, key_hash, window_start, hits)
-         SELECT 'address', sha256(convert_to('address', 'UTF8') || '\\x00'::bytea || convert_to('old-' || i, 'UTF8')), $1, 20
+         SELECT 'address', sha256(convert_to('address', 'UTF8') || '\\x00'::bytea || convert_to('old-' || i, 'UTF8')), $1, $2
          FROM generate_series(1, 400) AS i`,
-        [at],
+        [at, ADDRESS_ATTEMPTS_PER_MINUTE],
       );
       // 40 of those addresses come back at once and use up their new window, while 120 new
       // addresses (each pruning up to 500 ended windows) run at the same time on both processes.
       const revived = Array.from({ length: 40 }, (_, i) => `old-${String(i + 1)}`);
       const work: Promise<unknown>[] = [];
-      for (let round = 0; round < 20; round++)
+      for (let round = 0; round < ADDRESS_ATTEMPTS_PER_MINUTE; round++)
         for (const [i, address] of revived.entries())
           work.push((i % 2 === 0 ? a : b).throttle.assertIpAllowed(address, later));
       for (let i = 0; i < 120; i++)
@@ -325,7 +313,7 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
           (i % 2 === 0 ? b : a).throttle.assertIpAllowed(`198.18.0.${String(i + 1)}`, later),
         );
       settledCounts(await Promise.allSettled(work));
-      // Each revived address has used exactly its 20: the 21st is refused on either process.
+      // Each revived address has used exactly its limit: the next request is refused on either process.
       for (const [i, address] of revived.entries())
         await expect(
           (i % 2 === 0 ? b : a).throttle.assertIpAllowed(address, later),
@@ -336,7 +324,7 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
         [revived.map((r) => sha256(`address\u0000${r}`))],
       );
       expect(rows).toHaveLength(40);
-      expect(rows.every((r) => r.hits === 21)).toBe(true);
+      expect(rows.every((r) => r.hits === ADDRESS_ATTEMPTS_PER_MINUTE + 1)).toBe(true);
       // The pruning did run during the race: every ended window that did not come back is gone.
       const [ended] = await query<{ n: number }>(
         db.url,
@@ -352,8 +340,8 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       const key = sha256('address\u0000198.51.100.50');
       await query(
         db.url,
-        `INSERT INTO rate_windows (scope, key_hash, window_start, hits) VALUES ('address', $1, $2, 20)`,
-        [key, at],
+        `INSERT INTO rate_windows (scope, key_hash, window_start, hits) VALUES ('address', $1, $2, $3)`,
+        [key, at, ADDRESS_ATTEMPTS_PER_MINUTE],
       );
       // The renewal (what a request for that address does once its window ended) holds the row.
       const renewal = new pg.Client({ connectionString: db.url });
@@ -361,8 +349,8 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
       try {
         await renewal.query('BEGIN');
         await renewal.query(
-          `UPDATE rate_windows SET window_start = $2, hits = 20 WHERE scope = 'address' AND key_hash = $1`,
-          [key, later],
+          `UPDATE rate_windows SET window_start = $2, hits = $3 WHERE scope = 'address' AND key_hash = $1`,
+          [key, later, ADDRESS_ATTEMPTS_PER_MINUTE],
         );
         // A new address prunes: its snapshot still sees the old, ended window, so it waits on it.
         const pruning = a.throttle.assertIpAllowed('198.51.100.51', later);
@@ -385,7 +373,7 @@ describe('REVIEW §17.2 option B: limits and login states shared across API proc
         `SELECT hits, window_start FROM rate_windows WHERE scope = 'address' AND key_hash = $1`,
         [key],
       );
-      expect(row).toEqual({ hits: 20, window_start: later });
+      expect(row).toEqual({ hits: ADDRESS_ATTEMPTS_PER_MINUTE, window_start: later });
       await expect(b.throttle.assertIpAllowed('198.51.100.50', later)).rejects.toMatchObject({
         code: 'rate_limited',
       });
@@ -740,7 +728,7 @@ describe('REVIEW §17.2 option B: one login across two API apps', () => {
   it('the per-address window is one budget for both apps', async () => {
     await one.app.get(ThrottleService).clearIpWindows();
     const statuses: number[] = [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < ADDRESS_ATTEMPTS_PER_MINUTE + 4; i++) {
       const res = await (i % 2 === 0 ? one : two).post('/api/v1/auth/login/start', {
         username: account.username,
         startLoginRequest: startLogin().startLoginRequest,
@@ -749,7 +737,7 @@ describe('REVIEW §17.2 option B: one login across two API apps', () => {
       });
       statuses.push(res.status);
     }
-    expect(statuses.filter((s) => s === 200)).toHaveLength(20);
-    expect(statuses.slice(20)).toEqual([429, 429, 429, 429]);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(ADDRESS_ATTEMPTS_PER_MINUTE);
+    expect(statuses.slice(ADDRESS_ATTEMPTS_PER_MINUTE)).toEqual([429, 429, 429, 429]);
   }, 30_000);
 });

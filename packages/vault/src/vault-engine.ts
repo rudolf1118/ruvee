@@ -98,7 +98,7 @@ export interface EngineDeps {
   readonly opaque: OpaqueClient;
   readonly origin: string;
   /** What this client logs in and pairs as; registration and recovery are web-only. */
-  readonly platform: 'web' | 'extension';
+  readonly platform: 'web' | 'extension' | 'ios' | 'android';
   readonly now: () => number;
   readonly emit: (event: VaultEvent) => void;
 }
@@ -290,6 +290,10 @@ function vaultErrorFrom(error: unknown): VaultError {
         return new VaultError('rate_limited', error.retryAfterSeconds);
       case 'bootstrap_failed':
         return new VaultError('bootstrap_failed');
+      case 'username_taken':
+        return new VaultError('username_taken');
+      case 'account_disabled':
+        return new VaultError('account_disabled');
       case 'unauthenticated':
       case 'session_expired':
         return new VaultError('session_expired');
@@ -716,7 +720,7 @@ export class VaultEngine {
             username: setup.username,
             registrationRecord: setup.registrationRecord,
             accountId: setup.accountId,
-            device: { id: setup.deviceId, platform: 'web' },
+            device: { id: setup.deviceId, platform: this.accountPlatform() },
             keys: {
               kdfProfile: 1,
               saltPw: toB64(setup.passwordSalt),
@@ -1178,6 +1182,7 @@ export class VaultEngine {
       if (e.code === 'offline') return 'offline';
       if (e.code === 'server_maintenance') return 'maintenance';
       if (e.code === 'server_reopening') return 'reopening';
+      if (e.code === 'account_disabled') return 'account_disabled';
       return 'login_failed';
     }
   }
@@ -1398,6 +1403,13 @@ export class VaultEngine {
       serverRestore: undefined,
       localExportMark: undefined,
     };
+  }
+
+  /** SC-8: the platform a new account or a recovery is made on; the extension does neither. */
+  private accountPlatform(): 'web' | 'ios' | 'android' {
+    const platform = this.deps.platform;
+    if (platform === 'extension') throw new VaultError('internal');
+    return platform;
   }
 
   private requireSession(): Session {
@@ -2646,9 +2658,13 @@ export class VaultEngine {
           recoveryAuthKey: toB64(keys.recoveryAuthKey),
           device: { id: deviceId, platform: 'web' as const },
         };
+        // Reopening a restored server stays in the web app; recovery also runs on mobile (SC-8).
         const started = params.reopenCode
           ? await api.reopenRecoveryStart({ ...body, reopenCode: params.reopenCode })
-          : await api.recoveryStart(body);
+          : await api.recoveryStart({
+              ...body,
+              device: { id: deviceId, platform: this.accountPlatform() },
+            });
         const material = reopening
           ? await (async () => {
               const m = await api.reopenMaterial();

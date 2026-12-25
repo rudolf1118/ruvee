@@ -9,7 +9,7 @@ import {
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type request from 'supertest';
-import { ThrottleService } from '../src/auth/throttle.service.js';
+import { ADDRESS_ATTEMPTS_PER_MINUTE, ThrottleService } from '../src/auth/throttle.service.js';
 import { signLogin } from './support/device-proof.js';
 import { query } from './support/temp-database.js';
 import { sessionCookie, startHarness, WRITE_HEADERS, type Harness } from './support/api-harness.js';
@@ -93,7 +93,7 @@ describe('account bootstrap, login and sessions (OPAQUE, real database)', () => 
     expect(events.map((e) => e.type)).toEqual(['bootstrap_failed']);
   });
 
-  it('creates the account, first device, session and vault, then closes registration', async () => {
+  it('creates the account, first device, session and vault, and spends the token', async () => {
     const token = await h.bootstrapToken();
     const reg = startRegistration();
     const start = await h
@@ -122,18 +122,9 @@ describe('account bootstrap, login and sessions (OPAQUE, real database)', () => 
     expect(setCookie).not.toMatch(/Domain=/i);
     firstCookie = sessionCookie(res);
 
-    // The token is single use, and registration is closed for everyone afterwards (INV-20).
+    // The token is single use (INV-20): one token, one account.
     const again = await h.post('/api/v1/auth/register/finish', account.finish(record, token));
-    expectError(again, 'not_found');
-    const fresh = await h.bootstrapToken();
-    expectError(
-      await h.post('/api/v1/auth/register/start', {
-        bootstrapToken: fresh,
-        username: 'someone-else',
-        registrationRequest: startRegistration().registrationRequest,
-      }),
-      'not_found',
-    );
+    expectError(again, 'bootstrap_failed');
     const vault = await h.get('/api/v1/vault', firstCookie).expect(200);
     expect(vault.body).toMatchObject({ vaultId: account.vaultId, currentSeq: 0 });
   });
@@ -278,13 +269,14 @@ describe('account bootstrap, login and sessions (OPAQUE, real database)', () => 
     await query(h.db.url, `DELETE FROM auth_throttle`);
   });
 
-  it('limits unauthenticated auth requests per client address (20 per minute)', async () => {
+  it('limits unauthenticated auth requests per client address ', async () => {
     const body = {
       username: 'ip-limit-probe',
       startLoginRequest: startLogin().startLoginRequest,
       platform: 'web',
     };
-    for (let i = 0; i < 20; i++) await h.post('/api/v1/auth/login/start', body).expect(200);
+    for (let i = 0; i < ADDRESS_ATTEMPTS_PER_MINUTE; i++)
+      await h.post('/api/v1/auth/login/start', body).expect(200);
     const limited = await h.post('/api/v1/auth/login/start', body);
     expectError(limited, 'rate_limited');
     expect(Number(limited.headers['retry-after'])).toBeGreaterThanOrEqual(1);

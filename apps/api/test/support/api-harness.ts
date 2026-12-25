@@ -29,6 +29,7 @@ export interface Harness {
   /** Every request body this harness sent, for the INV-01 capture checks. */
   readonly sent: string[];
   http(): ReturnType<typeof request>;
+  /** `cookie`: a `name=value` cookie, or `Bearer <token>` for a token client (SC-8 tests). */
   post(path: string, body: unknown, cookie?: string): request.Test;
   get(path: string, cookie?: string): request.Test;
   bootstrapToken(): Promise<string>;
@@ -90,11 +91,10 @@ async function start(db: TempDatabase, fresh: boolean): Promise<Harness> {
         .post(path)
         .set(WRITE_HEADERS)
         .send(body as object);
-      return cookie ? req.set('Cookie', cookie) : req;
+      return credential(req, cookie);
     },
     get(path, cookie) {
-      const req = http().get(path);
-      return cookie ? req.set('Cookie', cookie) : req;
+      return credential(http().get(path), cookie);
     },
     async bootstrapToken() {
       // What `ruvee-admin bootstrap-token` stores: only the hash, valid for 60 minutes.
@@ -122,6 +122,13 @@ export function sessionCookie(res: request.Response): string {
   const cookie = header?.find((c) => c.startsWith('__Host-ruvee_session='));
   if (!cookie) throw new Error('no session cookie in the response');
   return cookie.split(';')[0] ?? '';
+}
+
+function credential(req: request.Test, cookie: string | undefined): request.Test {
+  if (!cookie) return req;
+  return cookie.startsWith('Bearer ')
+    ? req.set('Authorization', cookie)
+    : req.set('Cookie', cookie);
 }
 
 /** Registers the synthetic account through the real endpoints and returns its session cookie. */

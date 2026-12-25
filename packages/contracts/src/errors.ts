@@ -16,6 +16,10 @@ export const API_ERRORS = {
   recovery_failed: { status: 401, message: 'Recovery failed.' },
   reopen_failed: { status: 401, message: 'Reopening failed.' },
   session_expired: { status: 401, message: 'The session has expired.' },
+  account_disabled: {
+    status: 403,
+    message: 'This account has been turned off by the person who runs the server.',
+  },
   device_revoked: { status: 401, message: 'This device has been revoked.' },
   forbidden: { status: 403, message: 'This request is not allowed.' },
   step_up_required: { status: 403, message: 'Confirm your password to continue.' },
@@ -35,6 +39,7 @@ export const API_ERRORS = {
     message:
       'This account predates device keys and cannot establish one; move it to a new account.',
   },
+  username_taken: { status: 409, message: 'Another account on this server has this username.' },
   not_found: { status: 404, message: 'The requested resource does not exist.' },
   seq_conflict: { status: 409, message: 'The vault has changed; pull and try again.' },
   revision_conflict: { status: 409, message: 'An item has changed on the server.' },
@@ -57,7 +62,7 @@ export const API_ERRORS = {
   },
   reopening: {
     status: 503,
-    message: 'The server was restored and waits for its owner to reopen it.',
+    message: 'The server was restored and this account waits for its owner to reopen it.',
   },
   server_unavailable: {
     status: 503,

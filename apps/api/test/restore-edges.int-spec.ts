@@ -127,7 +127,7 @@ describe('restore edge cases (real database, real dumps)', () => {
     if (!('removed' in result)) throw new Error('restore stopped');
     expect(result.removed.setupTokens).toBe(1);
     expect(await query(db.url, 'SELECT id FROM bootstrap_tokens')).toEqual([]);
-    expect((await reviewRestore(db.operator.url)).account).toBeNull();
+    expect((await reviewRestore(db.operator.url)).accounts).toEqual([]);
 
     vi.resetModules();
     const restored = await startHarness({ database: db });

@@ -12,7 +12,11 @@ export function messageFor(code: VaultErrorCode, retryAfterSeconds?: number): st
     case 'bootstrap_failed':
       return 'This setup token is not valid. It may have expired or been used already. Create a new one with ruvee-admin bootstrap-token.';
     case 'registration_closed':
-      return 'This server already has an account. Log in instead.';
+      return 'This browser already has an account, or this server does not accept new ones. Log in instead.';
+    case 'username_taken':
+      return 'Someone on this server already has that username. Choose another one; your setup token still works.';
+    case 'account_disabled':
+      return 'This account was turned off by the person who runs the server. What is already on your devices stays there.';
     case 'invalid_password':
       return 'Choose a master password of at least 12 characters.';
     case 'invalid_username':
@@ -76,7 +80,7 @@ export function messageFor(code: VaultErrorCode, retryAfterSeconds?: number): st
     case 'server_maintenance':
       return 'The server is being restored by its owner and is not available yet. Your local copy is kept, read-only.';
     case 'server_reopening':
-      return 'The server was restored and waits for its owner to reopen it. Your local copy is kept, read-only.';
+      return 'Your account waits to be reopened after the server was restored from a backup. Ask the person who runs the server for a reopening code for your username. Your local copy is kept, read-only.';
     case 'reopen_failed':
       return "That reopening code, username or credential doesn't work. Check them; after five failures the code stops working and the server's owner must make a new one.";
     case 'reopen_needs_kit':

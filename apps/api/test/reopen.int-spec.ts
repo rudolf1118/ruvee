@@ -93,8 +93,15 @@ const codes = (url: string) =>
     `SELECT failed_attempts, revoked_at IS NOT NULL AS revoked, consumed_at IS NOT NULL AS consumed
      FROM ruvee_control.reopen_codes ORDER BY created_at`,
   );
+/** `reopening` while the account is still locked; otherwise the guard's own state. */
 const guardState = async (url: string) =>
-  (await query<{ state: string }>(url, 'SELECT state FROM ruvee_control.restore_guard'))[0]?.state;
+  (
+    await query<{ state: string }>(
+      url,
+      `SELECT CASE WHEN EXISTS (SELECT 1 FROM ruvee_control.restore_locks WHERE unlocked_at IS NULL)
+                   THEN 'reopening' ELSE state END AS state FROM ruvee_control.restore_guard`,
+    )
+  )[0]?.state;
 
 describe('reopening a restored installation (real database, real dumps)', () => {
   let source: Harness;
@@ -126,7 +133,11 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       devicesReviewed: true,
       acceptRestoredCredentials: true,
     });
-    if (done.state !== 'reopening') throw new Error('expected reopening');
+    expect(done.locked).toEqual([account.username]);
+    const issued = await issueReopenCode(db.operator.url, {
+      restoreId: result.restoreId,
+      username: account.username,
+    });
     vi.resetModules();
     const h = await startHarness({ database: db });
     const throttle = (await import('../src/auth/throttle.service.js')).ThrottleService;
@@ -134,7 +145,7 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       db,
       h,
       restoreId: result.restoreId,
-      code: done.reopen.code,
+      code: issued.code,
       clearThrottle: () => h.app.get(throttle).clearIpWindows(),
     };
   }
@@ -187,21 +198,26 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       expectError(await r.h.get('/api/v1/account/keys', ownerCookie), 'reopening');
       expectError(await r.h.get('/api/v1/sync/changes?since=0', ownerCookie), 'reopening');
       expectError(await login(r.h, account), 'reopening');
-      expectError(
-        await r.h.post('/api/v1/recovery/start', {
+      // A wrong kit learns nothing about the account; the snapshot's own kit is told to reopen.
+      const recover = (recoveryAuthKey: Uint8Array) =>
+        r.h.post('/api/v1/recovery/start', {
           username: account.username,
-          recoveryAuthKey: Buffer.alloc(32, 1).toString('base64url'),
+          recoveryAuthKey: b64(recoveryAuthKey),
           device: { id: account.crypto.generateUuid(), platform: 'web' },
-        }),
-        'reopening',
+        });
+      expectError(await recover(new Uint8Array(32).fill(1)), 'recovery_failed');
+      const kit = account.crypto.deriveRecoveryKeys(
+        account.crypto.parseRecoveryKey(account.recoveryKeyText),
       );
+      expectError(await recover(kit.recoveryAuthKey), 'reopening');
+      // A setup token cannot replace the locked account.
       expectError(
         await r.h.post('/api/v1/auth/register/start', {
           bootstrapToken: await r.h.bootstrapToken(),
-          username: 'synthetic-intruder',
+          username: account.username,
           registrationRequest: startRegistration().registrationRequest,
         }),
-        'reopening',
+        'username_taken',
       );
       expectError(
         await r.h.post(
@@ -274,7 +290,10 @@ describe('reopening a restored installation (real database, real dumps)', () => 
         { failed_attempts: 5, revoked: true, consumed: false },
       ]);
       expectError((await reopenWithPassword(r.h, account, r.code)).start, 'reopen_failed');
-      const fresh = await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId });
+      const fresh = await issueReopenCode(r.db.operator.url, {
+        restoreId: r.restoreId,
+        username: account.username,
+      });
       r.code = fresh.code;
       expect(await guardState(r.db.url)).toBe('reopening');
     });
@@ -285,7 +304,12 @@ describe('reopening a restored installation (real database, real dumps)', () => 
         `UPDATE ruvee_control.reopen_codes SET expires_at = now() - interval '1 second' WHERE revoked_at IS NULL`,
       );
       expectError((await reopenWithPassword(r.h, account, r.code)).start, 'reopen_failed');
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
       // A reopening that starts, then is abandoned (tab closed): the session is lost.
       const started = await reopenWithPassword(r.h, account, r.code);
       expect(started.finish?.status, started.finish?.text).toBe(200);
@@ -298,10 +322,15 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       // Replayed code: consumed.
       expectError((await reopenWithPassword(r.h, account, r.code)).start, 'reopen_failed');
       // Still closed, the restricted session reaches nothing else.
-      expectError(await r.h.get('/api/v1/account/keys', lost), 'reopening');
+      expectError(await r.h.get('/api/v1/account/keys', lost), 'unauthenticated');
       expect(await guardState(r.db.url)).toBe('reopening');
       // The host retry ends that session and issues a new code.
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
       expectError(await r.h.get('/api/v1/reopen/material', lost), 'unauthenticated');
     });
 
@@ -321,14 +350,14 @@ describe('reopening a restored installation (real database, real dumps)', () => 
         '/api/v1/account',
         '/api/v1/sync/changes?since=0',
       ])
-        expectError(await r.h.get(path, cookie), 'reopening');
+        expectError(await r.h.get(path, cookie), 'unauthenticated');
       expectError(
         await r.h.post(
           '/api/v1/recovery/password/start',
           { registrationRequest: startRegistration().registrationRequest },
           cookie,
         ),
-        'reopening',
+        'unauthenticated',
       );
       const material = await reopenMaterial(r.h, cookie);
       expect(material.via).toBe('password');
@@ -361,7 +390,12 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       );
       expect(await guardState(r.db.url)).toBe('reopening');
       // The old password still works for reopening only (a new password was never installed).
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
       expectError(await r.h.get('/api/v1/reopen/material', cookie), 'unauthenticated');
     });
 
@@ -464,7 +498,12 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       expect(sessions[0]?.n).toBe('1');
       // The losing device row stays pending and can do nothing.
       expect(await guardState(r.db.url)).toBe('reopening');
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
     });
 
     it('opens with a new password and kit; the new device is enrolled by recovery', async () => {
@@ -589,7 +628,12 @@ describe('reopening a restored installation (real database, real dumps)', () => 
         await query(r.db.url, 'UPDATE account_keys SET ak_verify_key = $1', [
           Buffer.from(account.akVerifyKey),
         ]);
-        r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+        r.code = (
+          await issueReopenCode(r.db.operator.url, {
+            restoreId: r.restoreId,
+            username: account.username,
+          })
+        ).code;
       });
   });
 
@@ -610,7 +654,7 @@ describe('reopening a restored installation (real database, real dumps)', () => 
 
     it('never charges the usable code for wrong ones; one address is limited instead', async () => {
       // Twenty wrong codes from one address, the review's reproduction (anyone who reaches the
-      // API). Twenty stay within the general 20-a-minute window, so every 429 here comes from
+      // API). Twenty stay within the general per-minute window, so every 429 here comes from
       // the wrong-code limit; under the old code, the fifth one revoked the owner's code.
       const statuses: number[] = [];
       for (let i = 0; i < 20; i++)
@@ -622,11 +666,16 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       ]);
       // A malformed code is refused by the contract before anything is looked up.
       expectError((await reopenWithPassword(r.h, account, 'RC1-short')).start, 'invalid_request');
-      // From another address (a restart forgets the windows too), the owner still reopens.
-      await r.clearThrottle();
+      // The address is still over its limit, and the owner reopens from it all the same: a
+      // colleague's mistakes behind one office address keep nobody out (D-36).
       const owner = await reopenWithPassword(r.h, account, r.code);
       expect(owner.finish?.status, owner.finish?.text).toBe(200);
-      r.code = (await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId })).code;
+      r.code = (
+        await issueReopenCode(r.db.operator.url, {
+          restoreId: r.restoreId,
+          username: account.username,
+        })
+      ).code;
     });
 
     it('charges the recovery budget only once the code is right', async () => {
@@ -706,7 +755,10 @@ describe('reopening a restored installation (real database, real dumps)', () => 
     it('refuses a completion whose session the host ended after it was authenticated', async () => {
       const { complete } = await readyToComplete();
       // The request is past authentication; then the host issues a new code (`restore-reopen-code`).
-      await issueReopenCode(r.db.operator.url, { restoreId: r.restoreId });
+      await issueReopenCode(r.db.operator.url, {
+        restoreId: r.restoreId,
+        username: account.username,
+      });
       await expect(complete()).rejects.toMatchObject({ code: 'reopen_failed' });
       expect(await guardState(r.db.url)).toBe('reopening');
       // The consumed code is revoked too, so nothing links that session to the restore any more.
@@ -717,7 +769,7 @@ describe('reopening a restored installation (real database, real dumps)', () => 
       const { complete } = await readyToComplete();
       const [completed, issued] = await Promise.allSettled([
         complete(),
-        issueReopenCode(r.db.operator.url, { restoreId: r.restoreId }),
+        issueReopenCode(r.db.operator.url, { restoreId: r.restoreId, username: account.username }),
       ]);
       const state = await guardState(r.db.url);
       if (completed.status === 'fulfilled') {

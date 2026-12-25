@@ -300,7 +300,8 @@ export function buildOpenApiDocument(): JsonSchema {
       '/api/v1/auth/register/start': {
         post: operation({
           operationId: 'registerStart',
-          summary: 'OPAQUE registration step 1 for the first account, with the bootstrap token.',
+          summary:
+            'OPAQUE registration step 1 for a new account, with a single-use bootstrap token.',
           access: 'none',
           request: 'RegisterStartRequest',
           success: {
@@ -308,7 +309,7 @@ export function buildOpenApiDocument(): JsonSchema {
             description: 'OPAQUE registration response.',
             schema: 'RegisterStartResponse',
           },
-          errors: ['bootstrap_failed', 'not_found', 'rate_limited'],
+          errors: ['bootstrap_failed', 'username_taken', 'rate_limited'],
         }),
       },
       '/api/v1/auth/register/finish': {
@@ -322,7 +323,7 @@ export function buildOpenApiDocument(): JsonSchema {
             description: 'Account created; Set-Cookie carries the session.',
             schema: 'SessionResponse',
           },
-          errors: ['device_proof_failed', 'bootstrap_failed', 'not_found', 'rate_limited'],
+          errors: ['device_proof_failed', 'bootstrap_failed', 'username_taken', 'rate_limited'],
         }),
       },
       '/api/v1/auth/login/start': {
@@ -351,7 +352,13 @@ export function buildOpenApiDocument(): JsonSchema {
             description: 'Logged in; Set-Cookie carries the session.',
             schema: 'SessionResponse',
           },
-          errors: ['device_proof_failed', 'login_failed', 'device_revoked', 'rate_limited'],
+          errors: [
+            'device_proof_failed',
+            'login_failed',
+            'account_disabled',
+            'device_revoked',
+            'rate_limited',
+          ],
         }),
       },
       '/api/v1/auth/refresh': {
@@ -631,7 +638,7 @@ export function buildOpenApiDocument(): JsonSchema {
             description: 'Recovery session in Set-Cookie.',
             schema: 'RecoveryStartResponse',
           },
-          errors: ['recovery_failed', 'rate_limited'],
+          errors: ['recovery_failed', 'account_disabled', 'rate_limited'],
         }),
       },
       '/api/v1/recovery/material': {

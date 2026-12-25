@@ -48,16 +48,19 @@ export const RUNTIME_GRANTS: Readonly<Record<string, RuntimeGrant>> = {
 
 /**
  * Tables in `ruvee_control`: read access to the two columns the maintenance gate needs (and the
- * key its query names). Nothing on the reopening codes: those go through the functions.
+ * key its query names). Nothing on the reopening codes or the account locks: those go through the
+ * functions.
  */
 export const RUNTIME_CONTROL_GRANTS: Readonly<Record<string, RuntimeGrant>> = {
   installation: { table: [], columns: { SELECT: ['id', 'origin'] } },
   restore_guard: { table: [], columns: { SELECT: ['id', 'state'] } },
   reopen_codes: { table: [] },
+  restore_locks: { table: [] },
 };
 
-/** The reopening functions the runtime role may execute (`schema.name(argument types)`). */
+/** The functions the runtime role may execute (`schema.name(argument types)`). */
 export const RUNTIME_FUNCTIONS = [
+  'ruvee_control.account_locked(p_account_id uuid)',
   'ruvee_control.reopen_code_find(p_code_hash bytea)',
   'ruvee_control.reopen_code_failed(p_code_id uuid)',
   'ruvee_control.reopen_code_consume(p_code_id uuid, p_session_id uuid, p_via text)',

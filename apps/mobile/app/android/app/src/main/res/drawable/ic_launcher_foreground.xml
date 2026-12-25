@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Ruvee keyhole (docs/brand/ruvee-mark.svg) scaled from the 32 grid to the 72dp visible area. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M42.75,48.375a11.25,11.25 0,1 0,22.5 0a11.25,11.25 0,1 0,-22.5 0"
+        android:strokeWidth="5.85"
+        android:strokeColor="#FFFFFF"
+        android:fillColor="#00000000" />
+    <path
+        android:pathData="M54,59.625L54,73.125"
+        android:strokeWidth="5.85"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

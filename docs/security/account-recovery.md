@@ -166,6 +166,9 @@ Used when the user can log in but has lost all means of decryption.
 
 ### 6.2 Operator reset
 
+**Not built.** Today the operator can turn the account off and invite the person again under a new
+username ([authentication.md §3.1](authentication.md#31-turning-an-account-off)). The design:
+
 For a self-hosted single-user server, the operator (usually the same person) can run
 `ruvee-admin delete-account` on the server host. It requires typing the username. It deletes the
 account and every row belonging to it, and re-opens bootstrap. It is the documented way to

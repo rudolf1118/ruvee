@@ -1,3 +1,4 @@
+import { ADDRESS_ATTEMPTS_PER_MINUTE } from '../../src/auth/throttle.service.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:net';
@@ -218,9 +219,13 @@ describe('REVIEW §18.5: two independently launched API processes on one databas
   it('the per-address window is one budget across both processes, also under concurrency', async () => {
     await clearWindows();
     const statuses = (
-      await Promise.all(Array.from({ length: 30 }, (_, i) => loginStart(i % 2 === 0 ? a : b)))
+      await Promise.all(
+        Array.from({ length: ADDRESS_ATTEMPTS_PER_MINUTE + 10 }, (_, i) =>
+          loginStart(i % 2 === 0 ? a : b),
+        ),
+      )
     ).map((r) => r.status);
-    expect(statuses.filter((s) => s === 200)).toHaveLength(20);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(ADDRESS_ATTEMPTS_PER_MINUTE);
     expect(statuses.filter((s) => s === 429)).toHaveLength(10);
   }, 60_000);
 
@@ -274,7 +279,8 @@ describe('REVIEW §18.5: two independently launched API processes on one databas
 
   it('restarting a process does not reset the windows it counted', async () => {
     await clearWindows();
-    for (let i = 0; i < 20; i++) expect((await loginStart(i % 2 === 0 ? a : b)).status).toBe(200);
+    for (let i = 0; i < ADDRESS_ATTEMPTS_PER_MINUTE; i++)
+      expect((await loginStart(i % 2 === 0 ? a : b)).status).toBe(200);
     const pidBefore = a.pid;
     await a.stop();
     await a.launch();

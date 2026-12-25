@@ -51,7 +51,7 @@ const UUID_BYTES = 16;
 const SEAL_KEY_DOMAIN = ascii('ruvee/v1/login-state-seal');
 const AAD_DOMAIN = ascii('ruvee/v1/login-state');
 const PURPOSES = ['login', 'reauth', 'reopen'] as const;
-const PLATFORMS = ['web', 'extension'] as const;
+const PLATFORMS = ['web', 'extension', 'ios', 'android'] as const;
 
 export type LoginStatePurpose = (typeof PURPOSES)[number];
 
@@ -65,7 +65,7 @@ export interface LoginStateContext {
   /** 16-byte UUIDs, or null where the row has none. */
   readonly accountId: Uint8Array | null;
   readonly deviceId: Uint8Array | null;
-  readonly platform: 'web' | 'extension';
+  readonly platform: (typeof PLATFORMS)[number];
   readonly sessionId: Uint8Array | null;
   readonly reopenCodeId: Uint8Array | null;
   /** Expiry in milliseconds since the epoch, as stored. */

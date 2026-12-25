@@ -6,6 +6,7 @@ import {
   type RuntimeGrant,
 } from '../database/runtime-privileges.js';
 import { installReopenFunctions } from './reopen-functions.js';
+import { upgradeRestoreLocks } from './restore-control.js';
 
 /**
  * Database roles (follow-up review F-25; docs/architecture/database-roles.md):
@@ -219,6 +220,7 @@ export async function applyRuntimeGrants(c: pg.Client, runtimeRole: string): Pro
     `SELECT to_regnamespace('ruvee_control')::text AS s`,
   );
   const hasControl = Boolean(control.rows[0]?.s);
+  if (hasControl && (await exists(c, 'ruvee_control.reopen_codes'))) await upgradeRestoreLocks(c);
   // Start from nothing in this database, then grant the list.
   await c.query(`REVOKE ALL ON DATABASE ${ident(await database(c))} FROM PUBLIC, ${role}`);
   await c.query(`REVOKE ALL ON SCHEMA public FROM ${role}`);

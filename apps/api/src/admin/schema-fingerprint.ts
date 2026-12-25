@@ -12,8 +12,8 @@ import type pg from 'pg';
  * whenever a migration changes it; update it together with the migration.
  */
 export const EXPECTED_SCHEMA = {
-  migration: '20261112090000_reload_tickets',
-  fingerprint: '49d458b8959ec7f814df4575346c0ba414ed3c6be1c1d64ef9150eef68c23d87',
+  migration: '20261225120000_account_disabled',
+  fingerprint: '89ea32c60a251b7e878f1c17997141ac2bc5b824acab3f6f33ec38c2c3494bb8',
 } as const;
 
 /**

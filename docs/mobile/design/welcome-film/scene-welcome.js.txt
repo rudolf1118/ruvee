@@ -1,0 +1,177 @@
+// Ruvee welcome: the keyhole draws itself on Ruvee violet and opens like an aperture onto the
+// app. The title sets in, a scan line passes down the vault list, and each password locks into
+// ciphertext. Everything is a pure function of t (seconds). Units are the app's 430-wide screen.
+
+const SCALE = 1080 / 430;
+const H = 1920 / SCALE;
+
+const C01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const SEG = (t, a, b) => C01((t - a) / (b - a));
+const LERP = (a, b, p) => a + (b - a) * p;
+const EO = (x) => 1 - Math.pow(1 - C01(x), 3);
+const EIO = (x) => ((x = C01(x)), x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+// Damped spring step response in elapsed seconds; z near 0.8 settles with no visible bounce.
+function SPR(x, z, w) {
+  if (x <= 0) return 0;
+  const wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * x) * (Math.cos(wd * x) + ((z * w) / wd) * Math.sin(wd * x));
+}
+
+// Timeline
+const T = {
+  ring: -0.2, stem: 0.5, dip: 1.2, open: 1.4, zoom: 1.56, zoomEnd: 2.5,
+  brand: 2.15, eyebrow: 2.3, title: 2.4, sub: 2.9, scan: 3.35, scanDur: 1.15,
+  foot: 4.45, cta: 4.75, idle: 5.6, idleStep: 0.9,
+};
+
+// The keyhole, the brand mark (docs/brand/ruvee-mark.svg) at 5x: ring r25 stroke 13, stem 25 to 55
+const K = { x: 215, y: H / 2 - 40, r: 25, sw: 13, stem: 30 };
+
+const ROWS = [
+  { initial: 'G', name: 'github.com', user: 'alex@example.com', hex: 'a7f3 9c41 d86b' },
+  { initial: 'H', name: 'Home Wi-Fi', user: 'Router admin', hex: '0e52 b7c9 13fa' },
+  { initial: 'W', name: 'Work email', user: 'alex@company.example', hex: '6d1b e84f 2a90' },
+];
+const ROW_H = 64, LIST_TOP = 318;
+const HEXCH = '0123456789abcdef';
+
+// Ciphertext that keeps re-keying, one character at a time, once settled
+function hexAt(r, t) {
+  const base = ROWS[r].hex.split('');
+  if (t < T.idle) return base.join('');
+  const n = Math.floor((t - T.idle) / T.idleStep);
+  for (let k = 0; k <= n; k++) {
+    if (k % 3 !== r) continue;
+    const pos = [0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 13][(k * 5 + r) % 12];
+    const rolling = k === n && t - T.idle - k * T.idleStep < 0.25;
+    const v = rolling ? Math.floor(t * 16) : k * 7 + r * 3 + pos;
+    base[pos] = HEXCH[(HEXCH.indexOf(base[pos]) + v + 5) % 16];
+  }
+  return base.join('');
+}
+
+const TITLE = 'Your passwords, on your server.';
+
+kit.scene('welcome', {
+  init(kit) {
+    const dark = window.RUVEE_THEME === 'dark';
+    kit.css(kit.module('ruvee.css'));
+    const lock = '<svg class="rv-lock" viewBox="0 0 24 24" style="fill:none;stroke:var(--brand);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round">' +
+      '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+    const shield = '<svg width="18" height="18" viewBox="0 0 24 24" style="fill:none;stroke:var(--brand-text);stroke-width:2;stroke-linecap:round;stroke-linejoin:round">' +
+      '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg>';
+    const rows = ROWS.map((r, i) =>
+      '<div class="rv-row" data-row="' + i + '"><span class="rv-av">' + r.initial + '</span>' +
+      '<div class="rv-txt"><p class="rv-name">' + r.name + '</p><p class="rv-user">' + r.user + '</p></div>' +
+      '<div class="rv-secret"><span class="rv-dots">' + '<i></i>'.repeat(8) + '</span><span class="rv-hex">' + r.hex + '</span>' + lock + '</div></div>').join('');
+    const statusIcons = '<svg class="rv-sicons" viewBox="0 0 70 14" style="fill:var(--ink)">' +
+      '<rect x="0" y="9" width="3" height="4" rx="1"/><rect x="5" y="6.5" width="3" height="6.5" rx="1"/><rect x="10" y="4" width="3" height="9" rx="1"/><rect x="15" y="1.5" width="3" height="11.5" rx="1"/>' +
+      '<path d="M31 4.2a9 9 0 0 1 12 0l-1.6 1.7a6.6 6.6 0 0 0-8.8 0zM33.6 7a5.2 5.2 0 0 1 6.8 0L38.8 8.7a2.9 2.9 0 0 0-3.6 0zM37 12.6l-1.6-1.7a2.3 2.3 0 0 1 3.2 0z"/>' +
+      '<rect x="46.5" y="1.5" width="20" height="11" rx="3.4" style="fill:none;stroke:var(--ink);stroke-opacity:.4"/><rect x="48.5" y="3.5" width="15" height="7" rx="2"/><path d="M68 5.2v3.6a1.9 1.9 0 0 0 0-3.6z" style="opacity:.45"/></svg>';
+    const mark = '<svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" style="fill:var(--brand)"/><circle cx="16" cy="13.5" r="5" style="fill:none;stroke:#fff;stroke-width:2.6"/><path d="M16 18.5v6" style="stroke:#fff;stroke-width:2.6;stroke-linecap:round"/></svg>';
+    const words = TITLE.split(' ').map((w, i, a) => '<span class="w">' + w + (i < a.length - 1 ? ' ' : '') + '</span>').join('');
+
+    // The violet cover with a keyhole-shaped hole; the hole is the mark's outer silhouette
+    const outer = K.r + K.sw / 2;
+    const cover =
+      '<svg class="rv-cover" width="430" height="' + H + '" viewBox="0 0 430 ' + H + '">' +
+      '<defs><mask id="rv-hole" maskUnits="userSpaceOnUse" x="0" y="0" width="430" height="' + H + '">' +
+      '<rect width="430" height="' + H + '" fill="#fff"/>' +
+      '<g id="rv-holeg"><circle cx="0" cy="0" r="' + outer + '" fill="#000"/>' +
+      '<rect x="' + -K.sw / 2 + '" y="0" width="' + K.sw + '" height="' + (K.r + K.stem + K.sw / 2) + '" rx="' + K.sw / 2 + '" fill="#000"/></g></mask></defs>' +
+      '<rect width="430" height="' + H + '" mask="url(#rv-hole)" style="fill:var(--cover)"/>' +
+      '<g id="rv-keyg" style="fill:none;stroke:#fff;stroke-width:' + K.sw + ';stroke-linecap:round">' +
+      '<path id="rv-ring" d="M0 ' + K.r + ' A' + K.r + ' ' + K.r + ' 0 1 1 0 ' + -K.r + ' A' + K.r + ' ' + K.r + ' 0 1 1 0 ' + K.r + '" pathLength="1"/>' +
+      '<path id="rv-stem" d="M0 ' + K.r + ' v' + K.stem + '" pathLength="1"/></g></svg>';
+
+    const root = kit.h(
+      '<div class="rv-root' + (dark ? ' dark' : '') + '">' +
+      '<div class="rv-screen" style="height:' + H + 'px;transform:scale(' + SCALE + ')">' +
+      '<div class="rv-app" style="position:absolute;inset:0;transform-origin:' + K.x + 'px ' + K.y + 'px">' +
+      '<div class="rv-status"><span class="rv-time">9:41</span>' + statusIcons + '</div>' +
+      '<div class="rv-brand">' + mark + '<p class="rv-word">ruvee</p></div>' +
+      '<div class="rv-head"><p class="rv-eyebrow">Self-hosted password manager</p><h1 class="rv-title">' + words + '</h1>' +
+      '<p class="rv-sub">Your vault is encrypted on this phone. The server only ever sees ciphertext.</p></div>' +
+      '<div class="rv-list" style="top:' + LIST_TOP + 'px">' + rows +
+      '<div class="rv-foot"><span class="rv-fic">' + shield + '</span><b>End-to-end encrypted</b><span class="rv-host">vault.example.com</span></div>' +
+      '<div class="rv-scan"></div></div>' +
+      '<div class="rv-cta"><div class="rv-btn">Log in</div>' +
+      '<p class="rv-link"><span>New to Ruvee?</span> <b>Create an account</b></p></div>' +
+      '</div>' + cover + '</div></div>');
+    kit.stage.append(root);
+
+    const q = (s) => root.querySelector(s);
+    this.e = {
+      app: q('.rv-app'), holeg: q('#rv-holeg'), keyg: q('#rv-keyg'), ring: q('#rv-ring'), stem: q('#rv-stem'), cover: q('.rv-cover'),
+      status: q('.rv-status'), brand: q('.rv-brand'), eyebrow: q('.rv-eyebrow'), words: [...root.querySelectorAll('.rv-title .w')], sub: q('.rv-sub'),
+      list: q('.rv-list'), scan: q('.rv-scan'), foot: [q('.rv-fic'), q('.rv-foot b'), q('.rv-host')],
+      rows: [...root.querySelectorAll('.rv-row')].map((r) => ({ dots: r.querySelector('.rv-dots'), hex: r.querySelector('.rv-hex'), lock: r.querySelector('.rv-lock') })),
+      btn: q('.rv-btn'), link: q('.rv-link'),
+    };
+  },
+
+  render(t) {
+    const e = this.e;
+
+    // 1. The keyhole draws itself on violet: ring, then stem
+    e.ring.style.strokeDasharray = '1 1';
+    e.ring.style.strokeDashoffset = String(1 - EIO(SEG(t, T.ring, T.ring + 0.85)));
+    e.stem.style.strokeDasharray = '1 1';
+    e.stem.style.strokeDashoffset = String(1 - EO(SEG(t, T.stem, T.stem + 0.3)));
+
+    // 2. It dips, then opens: the hole fills the mark and grows past the screen
+    const dip = 1 - 0.05 * Math.sin(Math.PI * SEG(t, T.dip, T.open + 0.1));
+    const fillIn = EO(SEG(t, T.open, T.zoom));
+    const zoom = Math.exp(Math.log(48) * EIO(SEG(t, T.zoom, T.zoomEnd)));
+    const holeScale = t < T.open ? 0 : LERP(0.4, 1, fillIn) * zoom;
+    e.holeg.setAttribute('transform', 'translate(' + K.x + ' ' + K.y + ') scale(' + holeScale.toFixed(4) + ')');
+    e.keyg.setAttribute('transform', 'translate(' + K.x + ' ' + K.y + ') scale(' + (dip * zoom).toFixed(4) + ')');
+    e.keyg.style.opacity = String(1 - SEG(t, T.open, T.zoom));
+    e.cover.style.visibility = t >= T.zoomEnd ? 'hidden' : 'visible';
+    // The app behind settles back from a slight push as the aperture opens
+    e.app.style.transform = 'scale(' + LERP(1.08, 1, EO(SEG(t, T.open, T.zoomEnd + 0.4))).toFixed(4) + ')';
+
+    // 3. The brand, eyebrow and title set in, word by word
+    const rise = (el, t0, d) => {
+      el.style.opacity = String(EO(SEG(t, t0, t0 + 0.35)));
+      el.style.transform = 'translateY(' + ((1 - SPR(t - t0, 0.85, 12)) * d).toFixed(2) + 'px)';
+    };
+    e.status.style.opacity = String(EO(SEG(t, T.brand - 0.2, T.brand + 0.3)));
+    rise(e.brand, T.brand, -10);
+    rise(e.eyebrow, T.eyebrow, 12);
+    e.words.forEach((w, i) => rise(w, T.title + i * 0.06, 18));
+    rise(e.sub, T.sub, 14);
+
+    // 4. A scan line passes down the list; each password locks into ciphertext as it passes
+    const listH = ROWS.length * ROW_H;
+    const sp = EIO(SEG(t, T.scan, T.scan + T.scanDur));
+    e.scan.style.transform = 'translateY(' + (LERP(-36, listH - 34, sp)).toFixed(2) + 'px)';
+    e.scan.style.opacity = String(SEG(t, T.scan - 0.1, T.scan + 0.1) * (1 - SEG(t, T.scan + T.scanDur, T.scan + T.scanDur + 0.25)));
+    e.rows.forEach((r, i) => {
+      // when the line crosses this row's middle
+      const mid = (i * ROW_H + ROW_H / 2 + 34) / (listH + 2);
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (EIO(m) < mid) lo = m; else hi = m; }
+      const tc = T.scan + lo * T.scanDur;
+      const out = EO(SEG(t, tc - 0.05, tc + 0.15));
+      r.dots.style.opacity = String(1 - out);
+      r.dots.style.transform = 'scale(' + LERP(1, 0.8, out).toFixed(3) + ')';
+      const scr = SEG(t, tc, tc + 0.35);
+      let txt = hexAt(i, t);
+      if (scr < 1) {
+        const settled = Math.floor(scr * txt.length);
+        txt = txt.split('').map((c, j) => (c === ' ' || j < settled ? c : HEXCH[(Math.floor(t * 30) + j * 5 + i) % 16])).join('');
+      }
+      r.hex.textContent = txt;
+      r.hex.style.opacity = String(EO(SEG(t, tc, tc + 0.15)));
+      const lk = SPR(t - (tc + 0.2), 0.7, 16);
+      r.lock.style.opacity = String(SEG(t, tc + 0.2, tc + 0.3));
+      r.lock.style.transform = 'scale(' + (t < tc + 0.2 ? 0.6 : LERP(0.6, 1, lk)).toFixed(3) + ')';
+    });
+    e.foot.forEach((f, i) => rise(f, T.foot + i * 0.06, 8));
+
+    // 5. One action, one link
+    rise(e.btn, T.cta, 20);
+    rise(e.link, T.cta + 0.07, 16);
+  },
+});

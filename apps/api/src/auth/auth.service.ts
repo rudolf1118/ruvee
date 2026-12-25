@@ -19,15 +19,13 @@ import { uuidToBytes } from '@ruvee/crypto';
 import { envelopeHeaderOk, fromBase64url, sha256, toBase64url } from '../common/secrets.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { MaintenanceService } from '../maintenance/maintenance.service.js';
 import { SecurityEventsService } from '../security-events/security-events.service.js';
 import { ProofService, SETUP_NONCE } from '../sessions/proof.service.js';
 import { SessionService, type AuthenticatedSession } from '../sessions/session.service.js';
 import { LoginStateStore } from './login-state.store.js';
 import { OpaqueServerService } from './opaque-server.service.js';
 import { loginSubject, ThrottleService } from './throttle.service.js';
-
-/** One account per server in V1 (authentication.md §3). Serializes concurrent registrations. */
-const REGISTRATION_LOCK = 0x52_56_52_47; // "RVRG"
 
 export interface ClientContext {
   readonly ip: string | undefined;
@@ -54,29 +52,38 @@ export class AuthService {
     private readonly throttle: ThrottleService,
     private readonly events: SecurityEventsService,
     private readonly proofs: ProofService,
+    private readonly maintenance: MaintenanceService,
   ) {}
 
-  private async assertRegistrationOpen(): Promise<void> {
-    if ((await this.prisma.account.count()) > 0) throw new ApiException('not_found');
-  }
-
-  /** Checks the bootstrap token (hash lookup, unused, unexpired); counts failures (INV-20). */
+  /**
+   * INV-20: an account is created only with an unused, unexpired setup token from the host, one
+   * token per account. The token is 256 random bits, so it is looked up first and only a wrong one
+   * is counted: nobody without a token can use up the attempts of someone who has one, and at most
+   * ten wrong ones an hour are answered and recorded, whoever sends them.
+   */
   private async assertBootstrapToken(token: string, client: ClientContext): Promise<void> {
-    // Counted before the token is looked at, so parallel guesses share the hourly bound.
-    await this.throttle.reserveBootstrapAttempt();
     const row = await this.prisma.bootstrapToken.findUnique({
       where: { tokenHash: sha256(fromBase64url(token)) },
     });
-    if (row?.usedAt !== null || row.expiresAt <= new Date()) {
-      await this.events.record('bootstrap_failed', client);
-      throw new ApiException('bootstrap_failed');
-    }
+    if (row?.usedAt === null && row.expiresAt > new Date()) return;
+    await this.throttle.reserveBootstrapFailure();
+    await this.events.record('bootstrap_failed', client);
+    throw new ApiException('bootstrap_failed');
+  }
+
+  /** Said only to someone who holds a valid setup token, never to an anonymous caller. */
+  private async assertUsernameFree(username: string): Promise<void> {
+    const taken = await this.prisma.account.findUnique({
+      where: { usernameNormalized: username },
+      select: { id: true },
+    });
+    if (taken) throw new ApiException('username_taken');
   }
 
   async registerStart(body: RegisterStartRequest, client: ClientContext): Promise<string> {
     await this.throttle.assertIpAllowed(client.ip);
-    await this.assertRegistrationOpen();
     await this.assertBootstrapToken(body.bootstrapToken, client);
+    await this.assertUsernameFree(body.username);
     try {
       return this.opaque.createRegistrationResponse(body.username, body.registrationRequest);
     } catch {
@@ -86,12 +93,12 @@ export class AuthService {
 
   /**
    * Stores, in one transaction: the OPAQUE record, the key material, the first device (active),
-   * its session and the empty vault, and marks the token used. Afterwards registration is closed.
+   * its session and the empty vault, and marks the token used.
    */
-  async registerFinish(body: RegisterFinishRequest, client: ClientContext): Promise<CookieSession> {
+  async registerFinish(body: RegisterFinishRequest, client: ClientContext): Promise<NewSession> {
     await this.throttle.assertIpAllowed(client.ip);
-    await this.assertRegistrationOpen();
     await this.assertBootstrapToken(body.bootstrapToken, client);
+    await this.assertUsernameFree(body.username);
 
     const keys = body.keys;
     const akId = fromBase64url(keys.akId);
@@ -141,8 +148,6 @@ export class AuthService {
     const now = new Date();
     try {
       const token = await this.prisma.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${REGISTRATION_LOCK})`;
-        if ((await tx.account.count()) > 0) throw new ApiException('not_found');
         const used = await tx.bootstrapToken.updateMany({
           where: {
             tokenHash: sha256(fromBase64url(body.bootstrapToken)),
@@ -204,7 +209,23 @@ export class AuthService {
             updatedAt: now,
           },
         });
-        const session = await this.sessions.create(body.accountId, body.device.id, tx, now, true);
+        // As at login: the web gets a cookie, a mobile app bearer tokens (SC-8).
+        const session =
+          body.device.platform === 'web'
+            ? {
+                kind: 'cookie' as const,
+                cookie: await this.sessions.create(body.accountId, body.device.id, tx, now, true),
+              }
+            : {
+                kind: 'tokens' as const,
+                tokens: await this.sessions.createToken(
+                  body.accountId,
+                  body.device.id,
+                  tx,
+                  now,
+                  true,
+                ),
+              };
         await this.events.record(
           'bootstrap_used',
           { accountId: body.accountId, deviceId: body.device.id, ...client },
@@ -222,18 +243,20 @@ export class AuthService {
         );
         return session;
       });
-      return {
-        body: {
-          accountId: body.accountId,
-          device: { id: body.device.id, status: 'active' },
-          proven: true,
-        },
-        ...token,
+      const response: SessionResponse = {
+        accountId: body.accountId,
+        device: { id: body.device.id, status: 'active' },
+        proven: true,
       };
+      if (token.kind === 'cookie') return { body: response, ...token.cookie };
+      return { body: { ...response, tokens: token.tokens } };
     } catch (error) {
-      // A client-chosen id that already exists (another device or vault) is a bad request.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        // Two registrations of one username at the same moment: the other one won.
+        await this.assertUsernameFree(body.username);
+        // Otherwise a client-chosen id already exists (an account, device or vault): a bad request.
         throw new ApiException('invalid_request');
+      }
       throw error;
     }
   }
@@ -281,6 +304,9 @@ export class AuthService {
     }
     const accountId = pending.accountId;
     await this.throttle.resetLogin(pending.loginSubject);
+    // Only now, to someone who knows the password: a restored account that waits for its reopening,
+    // or one the operator turned off, gets no session (creating one checks it again).
+    await this.maintenance.assertAccountOpen(accountId);
 
     const known = pending.deviceId
       ? await this.prisma.device.findFirst({ where: { id: pending.deviceId, accountId } })

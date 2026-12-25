@@ -184,9 +184,9 @@ export class RestoreStack {
     );
   }
 
-  /** `restore-complete`: ends the review; returns the reopening code it prints once. */
-  complete(database: string, restoreId: string): string {
-    const out = run(
+  /** `restore-complete`: ends the review; every account stays locked until it is reopened. */
+  complete(database: string, restoreId: string): void {
+    run(
       [
         'dist/admin/cli.js',
         'restore-complete',
@@ -197,13 +197,19 @@ export class RestoreStack {
       ],
       this.operator(database, 'RESTORE_DATABASE_URL'),
     );
-    return /\n\s+(RC1-[A-Za-z0-9_-]{43})\n/.exec(out)?.[1] ?? '';
   }
 
-  /** `restore-reopen-code`: the host retry path; revokes the previous code. */
-  reopenCode(database: string, restoreId: string): string {
+  /** `restore-reopen-code`: one account's code; revokes that account's previous one. */
+  reopenCode(database: string, restoreId: string, username: string): string {
     const out = run(
-      ['dist/admin/cli.js', 'restore-reopen-code', '--restore-id', restoreId],
+      [
+        'dist/admin/cli.js',
+        'restore-reopen-code',
+        '--restore-id',
+        restoreId,
+        '--account',
+        username,
+      ],
       this.operator(database, 'RESTORE_DATABASE_URL'),
     );
     return /\n\s+(RC1-[A-Za-z0-9_-]{43})\n/.exec(out)?.[1] ?? '';

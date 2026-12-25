@@ -40,6 +40,9 @@ import {
   loaderRoleName,
   GUARD_TABLE,
   grantGateRead,
+  LOCKS_DDL,
+  LOCKS_TABLE,
+  lockAllAccounts,
   restoredObjectProblems,
   retireLoader,
 } from './restore-control.js';
@@ -495,6 +498,7 @@ async function restoreVerified(
       loader_role text NOT NULL
     )`);
     await c.query(REOPEN_CODES_DDL);
+    await c.query(LOCKS_DDL);
     await c.query(
       `INSERT INTO ${GUARD_TABLE} (id, state, restore_id, snapshot_at, backup_digest, provenance, loader_role)
        VALUES (1, 'restoring', $1, $2, $3, $4, $5)`,
@@ -585,12 +589,7 @@ async function restoreVerified(
       // runtime role gets exactly its listed privileges and the reopening functions.
       await normalizeOwnership(c, await schemaOwner(c, options.runtimeRole));
       await applyRuntimeGrants(c, options.runtimeRole);
-      const account = await c.query<{ id: string }>('SELECT id FROM accounts LIMIT 1');
-      await c.query(
-        `INSERT INTO security_events (id, account_id, type, details, created_at)
-         VALUES ($1, $2, 'server_restored', $3, now())`,
-        [randomUUID(), account.rows[0]?.id ?? null, JSON.stringify({ restoreId })],
-      );
+      await recordForEveryAccount(c, 'server_restored', restoreId);
       const moved = await c.query(
         `UPDATE ${GUARD_TABLE} SET state = 'review' WHERE id = 1 AND state = 'restoring' AND restore_id = $1`,
         [restoreId],
@@ -629,7 +628,15 @@ export interface RestoreReview {
   /** SHA-256 of the backup's manifest: compare it with the operator's own record. */
   readonly backupDigest: string;
   readonly provenance: 'trusted-digest' | 'unchecked';
-  readonly account: { readonly username: string } | null;
+  readonly accounts: readonly ReviewedAccount[];
+}
+
+export interface ReviewedAccount {
+  readonly username: string;
+  /** Turned off by `ruvee-admin account-disable`: nothing of it works, a reopening included. */
+  readonly disabled: boolean;
+  /** `waiting` from the end of the review until this account's owner reopens it (§3.13). */
+  readonly reopening: 'not-yet' | 'waiting' | 'done';
   readonly devices: readonly {
     readonly id: string;
     readonly platform: string;
@@ -637,13 +644,29 @@ export interface RestoreReview {
     readonly enrolledAt: string | null;
     readonly lastSeenAt: string | null;
   }[];
-  /** What becomes valid again when maintenance ends (backup-restore.md §3.6a). */
+  /** What works again, for this account's reopening only (backup-restore.md §3.6a). */
   readonly validAgain: {
     readonly passwordSetAt: string | null;
     readonly recoveryKitSetAt: string | null;
     readonly keysetVersion: number | null;
     readonly activeDevices: number;
   };
+}
+
+/** One event on every account of the snapshot (each owner sees it), or one on none. */
+async function recordForEveryAccount(
+  c: pg.Client,
+  type: 'server_restored' | 'restore_review_completed',
+  restoreId: string,
+): Promise<void> {
+  const details = JSON.stringify({ restoreId });
+  const { rows } = await c.query<{ id: string }>('SELECT id FROM accounts');
+  for (const accountId of rows.length > 0 ? rows.map((r) => r.id) : [null])
+    await c.query(
+      `INSERT INTO security_events (id, account_id, type, details, created_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [randomUUID(), accountId, type, details],
+    );
 }
 
 async function guard(c: pg.Client) {
@@ -669,25 +692,38 @@ const isoOrNull = (d: Date | null) => (d === null ? null : d.toISOString());
 export async function reviewRestore(databaseUrl: string): Promise<RestoreReview> {
   return withClient(databaseUrl, async (c) => {
     const g = await guard(c);
-    const account = await c.query<{ username_normalized: string }>(
-      'SELECT username_normalized FROM accounts LIMIT 1',
+    const accounts = await c.query<{
+      id: string;
+      username: string;
+      disabled: boolean;
+      locked: boolean | null;
+      password_at: Date | null;
+      kit_at: Date | null;
+      keyset_version: string | null;
+    }>(
+      `SELECT a.id, a.username_normalized AS username, a.disabled_at IS NOT NULL AS disabled,
+              l.unlocked_at IS NULL AND l.account_id IS NOT NULL AS locked,
+              o.updated_at AS password_at, k.keyset_version,
+              COALESCE((SELECT max(e.created_at) FROM security_events e
+                        WHERE e.account_id = a.id AND e.type IN
+                          ('recovery_key_rotated', 'recovery_completed', 'bootstrap_used')),
+                       k.updated_at) AS kit_at
+       FROM accounts a
+       LEFT JOIN opaque_credentials o ON o.account_id = a.id
+       LEFT JOIN account_keys k ON k.account_id = a.id
+       LEFT JOIN ${LOCKS_TABLE} l ON l.account_id = a.id
+       ORDER BY a.username_normalized`,
     );
     const devices = await c.query<{
       id: string;
+      account_id: string;
       platform: string;
       status: string;
       enrolled_at: Date | null;
       last_seen_at: Date | null;
-    }>('SELECT id, platform, status, enrolled_at, last_seen_at FROM devices ORDER BY created_at');
-    const password = await c.query<{ updated_at: Date }>(
-      'SELECT updated_at FROM opaque_credentials LIMIT 1',
-    );
-    const keys = await c.query<{ updated_at: Date; keyset_version: string }>(
-      'SELECT updated_at, keyset_version FROM account_keys LIMIT 1',
-    );
-    const kit = await c.query<{ created_at: Date }>(
-      `SELECT created_at FROM security_events WHERE type IN ('recovery_key_rotated', 'recovery_completed', 'bootstrap_used')
-       ORDER BY created_at DESC LIMIT 1`,
+    }>(
+      `SELECT id, account_id, platform, status, enrolled_at, last_seen_at
+       FROM devices ORDER BY created_at`,
     );
     return {
       state: g.state,
@@ -695,20 +731,27 @@ export async function reviewRestore(databaseUrl: string): Promise<RestoreReview>
       snapshotAt: g.snapshot_at.toISOString(),
       backupDigest: g.backup_digest,
       provenance: g.provenance,
-      account: account.rows[0] ? { username: account.rows[0].username_normalized } : null,
-      devices: devices.rows.map((d) => ({
-        id: d.id,
-        platform: d.platform,
-        status: d.status,
-        enrolledAt: isoOrNull(d.enrolled_at),
-        lastSeenAt: isoOrNull(d.last_seen_at),
-      })),
-      validAgain: {
-        passwordSetAt: isoOrNull(password.rows[0]?.updated_at ?? null),
-        recoveryKitSetAt: isoOrNull(kit.rows[0]?.created_at ?? keys.rows[0]?.updated_at ?? null),
-        keysetVersion: keys.rows[0] ? Number(keys.rows[0].keyset_version) : null,
-        activeDevices: devices.rows.filter((d) => d.status === 'active').length,
-      },
+      accounts: accounts.rows.map((a) => {
+        const own = devices.rows.filter((d) => d.account_id === a.id);
+        return {
+          username: a.username,
+          disabled: a.disabled,
+          reopening: g.state !== 'open' ? 'not-yet' : a.locked ? 'waiting' : 'done',
+          devices: own.map((d) => ({
+            id: d.id,
+            platform: d.platform,
+            status: d.status,
+            enrolledAt: isoOrNull(d.enrolled_at),
+            lastSeenAt: isoOrNull(d.last_seen_at),
+          })),
+          validAgain: {
+            passwordSetAt: isoOrNull(a.password_at),
+            recoveryKitSetAt: isoOrNull(a.kit_at),
+            keysetVersion: a.keyset_version === null ? null : Number(a.keyset_version),
+            activeDevices: own.filter((d) => d.status === 'active').length,
+          },
+        };
+      }),
     };
   });
 }
@@ -759,10 +802,11 @@ export interface IssuedReopenCode {
 }
 
 /**
- * Issues the one usable reopening code: every earlier code of this restore, consumed ones
- * included, is revoked and every reopen session ended, in the same transaction. Runs inside an
- * open transaction on `c` that holds the guard row's lock, which a reopening's completion takes
- * first too: a completion either finished before this or sees its session ended (R13).
+ * Issues the account's one usable reopening code: every earlier code of that account, consumed
+ * ones included, is revoked and its reopen sessions ended, in the same transaction. Other
+ * accounts' codes and reopenings are untouched. Runs inside an open transaction on `c` that holds
+ * the guard row's lock, which a reopening's completion takes first too: a completion either
+ * finished before this or sees its session ended (R13).
  */
 async function issueCode(
   c: pg.Client,
@@ -770,9 +814,14 @@ async function issueCode(
   accountId: string,
 ): Promise<IssuedReopenCode> {
   // A consumed code links the reopen session it created; revoking it ends that reopening.
-  await c.query(`UPDATE ${REOPEN_CODES_TABLE} SET revoked_at = now() WHERE revoked_at IS NULL`);
   await c.query(
-    `UPDATE sessions SET revoked_at = now(), revoke_reason = 'reopened' WHERE kind = 'reopen' AND revoked_at IS NULL`,
+    `UPDATE ${REOPEN_CODES_TABLE} SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL`,
+    [accountId],
+  );
+  await c.query(
+    `UPDATE sessions SET revoked_at = now(), revoke_reason = 'reopened'
+     WHERE account_id = $1 AND kind = 'reopen' AND revoked_at IS NULL`,
+    [accountId],
   );
   const { code, hash } = newReopenCode();
   const expires = await c.query<{ expires_at: Date }>(
@@ -801,15 +850,16 @@ async function transaction<T>(c: pg.Client, run: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Ends the review, only from `review`, with the printed restore id and both acknowledgements.
- * With an account, the installation goes to `reopening` and a reopening code is issued: nothing
- * opens until the owner completes the reopening (§3.13). Without one (a snapshot taken before the
- * account existed), it opens: registration still needs a new setup token.
+ * Ends the review, only from `review`, with the printed restore id and both acknowledgements. In
+ * one transaction every account of the snapshot is locked and the installation opens: the server
+ * answers again, but each account stays closed until its own owner reopens it with a code issued
+ * for that account (`issueReopenCode`, §3.13). Nothing one owner does opens another's account.
+ * Returns the usernames that wait; none if the snapshot predates every account.
  */
 export async function completeRestore(
   databaseUrl: string,
   options: { restoreId: string; devicesReviewed: boolean; acceptRestoredCredentials: boolean },
-): Promise<{ state: 'reopening'; reopen: IssuedReopenCode } | { state: 'open' }> {
+): Promise<{ locked: readonly string[] }> {
   if (!options.devicesReviewed || !options.acceptRestoredCredentials)
     throw new RestoreError(
       'complete',
@@ -827,58 +877,57 @@ export async function completeRestore(
     if (g.restore_id !== options.restoreId)
       throw new RestoreError('complete', 'that is not this restore');
     return transaction(c, async () => {
-      const account = await c.query<{ id: string }>('SELECT id FROM accounts LIMIT 1');
-      const accountId = account.rows[0]?.id ?? null;
-      await c.query(
-        `INSERT INTO security_events (id, account_id, type, details, created_at)
-         VALUES ($1, $2, 'restore_review_completed', $3, now())`,
-        [randomUUID(), accountId, JSON.stringify({ restoreId: options.restoreId })],
-      );
-      const next = accountId === null ? 'open' : 'reopening';
       const moved = await c.query(
-        `UPDATE ${GUARD_TABLE} SET state = $1, review_completed_at = now(),
-           reopened_at = CASE WHEN $1 = 'open' THEN now() ELSE NULL END
+        `UPDATE ${GUARD_TABLE} SET state = 'open', review_completed_at = now()
          WHERE id = 1 AND state = 'review'`,
-        [next],
       );
       if (moved.rowCount !== 1) throw new RestoreError('complete', 'the review changed meanwhile');
-      if (accountId === null) return { state: 'open' as const };
-      return {
-        state: 'reopening' as const,
-        reopen: await issueCode(c, options.restoreId, accountId),
-      };
+      await lockAllAccounts(c);
+      await recordForEveryAccount(c, 'restore_review_completed', options.restoreId);
+      const { rows } = await c.query<{ username: string }>(
+        'SELECT username_normalized AS username FROM accounts ORDER BY 1',
+      );
+      return { locked: rows.map((r) => r.username) };
     });
   });
 }
 
 /**
- * The host-authorized retry path: a new reopening code when the last one expired, was used up by
- * failures, or its reopen session was lost. Revokes every earlier code and reopen session. Only
- * while `reopening`; it never opens anything.
+ * The code one account's owner reopens it with, issued on the host when that owner is there to use
+ * it, and again when it expired, was used up by failures, or its reopen session was lost. Revokes
+ * that account's earlier codes and reopen sessions, nobody else's. It never opens anything.
  */
 export async function issueReopenCode(
   databaseUrl: string,
-  options: { restoreId: string },
+  options: { restoreId: string; username: string },
 ): Promise<IssuedReopenCode> {
   return withClient(databaseUrl, async (c) => {
-    const g = await guard(c);
-    if (g.state !== 'reopening')
-      throw new RestoreError('complete', 'a reopening code exists only while reopening');
-    if (g.restore_id !== options.restoreId)
-      throw new RestoreError('complete', 'that is not this restore');
+    await guard(c);
     return transaction(c, async () => {
-      // Locked and checked again inside the transaction: a reopening that completed meanwhile
-      // has opened the installation, and then no code is issued.
+      // Checked under the guard's lock: a reopening that completed meanwhile has unlocked the
+      // account, and then no code is issued.
       const locked = await c.query<{ state: string; restore_id: string }>(
         `SELECT state, restore_id FROM ${GUARD_TABLE} WHERE id = 1 FOR UPDATE`,
       );
       const now = locked.rows[0];
-      if (now?.state !== 'reopening' || now.restore_id !== options.restoreId)
-        throw new RestoreError('complete', 'a reopening code exists only while reopening');
-      const account = await c.query<{ id: string }>('SELECT id FROM accounts LIMIT 1');
-      const accountId = account.rows[0]?.id;
-      if (!accountId) throw new RestoreError('complete', 'the restored database has no account');
-      return issueCode(c, options.restoreId, accountId);
+      if (now?.state !== 'open')
+        throw new RestoreError('complete', 'finish the review first (restore-complete)');
+      if (now.restore_id !== options.restoreId)
+        throw new RestoreError('complete', 'that is not this restore');
+      const account = await c.query<{ id: string; disabled: boolean; waiting: boolean }>(
+        `SELECT a.id, a.disabled_at IS NOT NULL AS disabled,
+                EXISTS (SELECT 1 FROM ${LOCKS_TABLE} l
+                        WHERE l.account_id = a.id AND l.unlocked_at IS NULL) AS waiting
+         FROM accounts a WHERE a.username_normalized = $1`,
+        [options.username],
+      );
+      const found = account.rows[0];
+      if (!found) throw new RestoreError('complete', 'no account has that username');
+      if (!found.waiting)
+        throw new RestoreError('complete', 'that account is already open; it needs no code');
+      if (found.disabled)
+        throw new RestoreError('complete', 'that account is turned off (account-enable first)');
+      return issueCode(c, options.restoreId, found.id);
     });
   });
 }
